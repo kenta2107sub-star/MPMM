@@ -1,0 +1,176 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var usageTracker = UsageTracker.shared
+
+    @State private var autoTranscribe = true
+    @State private var autoSummarize = true
+    @State private var apiKeyText = ""
+    @State private var showAPIKey = false
+    @State private var isSaved = false
+    @State private var saveError = false
+    @State private var showResetUsageAlert = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                // MARK: 自動処理（FR-10）
+                Section {
+                    Toggle("自動文字起こし", isOn: $autoTranscribe)
+                        .tint(MPMMTheme.accent)
+                        .onChange(of: autoTranscribe) { _, newValue in
+                            UserDefaults.standard.set(newValue, forKey: "autoTranscribe")
+                            if !newValue {
+                                autoSummarize = false
+                                UserDefaults.standard.set(false, forKey: "autoSummarize")
+                            }
+                        }
+
+                    Toggle("自動要約", isOn: $autoSummarize)
+                        .tint(MPMMTheme.accent)
+                        .disabled(!autoTranscribe)
+                        .onChange(of: autoSummarize) { _, newValue in
+                            UserDefaults.standard.set(newValue, forKey: "autoSummarize")
+                        }
+                } header: {
+                    Text("自動処理")
+                } footer: {
+                    if !autoTranscribe {
+                        Text("自動文字起こしが無効のため、自動要約も無効です。")
+                            .foregroundStyle(MPMMTheme.accent)
+                    } else {
+                        Text("ONの場合、録音停止後に自動で文字起こし・要約を実行します。")
+                            .foregroundStyle(MPMMTheme.textSecondary)
+                    }
+                }
+                .listRowBackground(MPMMTheme.surface)
+
+                // MARK: Gemini APIキー（FR-11 / NF-02）
+                Section {
+                    HStack {
+                        Group {
+                            if showAPIKey {
+                                TextField("AIza...", text: $apiKeyText)
+                            } else {
+                                SecureField("AIza...", text: $apiKeyText)
+                            }
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                        Button {
+                            showAPIKey.toggle()
+                        } label: {
+                            Image(systemName: showAPIKey ? "eye.slash" : "eye")
+                                .foregroundStyle(MPMMTheme.textSecondary)
+                        }
+                    }
+
+                    Button {
+                        saveAPIKey()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if isSaved {
+                                Text("保存しました ✓")
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(MPMMTheme.success)
+                            } else {
+                                Text("保存")
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(MPMMTheme.accent)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .disabled(apiKeyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } header: {
+                    Text("Gemini APIキー")
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("APIキーはKeychainに安全に保存されます。コードには保存されません。")
+                        if saveError {
+                            Text("APIキーの保存に失敗しました。")
+                                .foregroundStyle(MPMMTheme.danger)
+                        }
+                    }
+                    .foregroundStyle(MPMMTheme.textSecondary)
+                }
+                .listRowBackground(MPMMTheme.surface)
+
+                // MARK: Gemini API利用料金（概算）
+                Section {
+                    HStack {
+                        Text("累計利用料金")
+                        Spacer()
+                        Text(usageTracker.formattedCostJPY)
+                            .font(.mpmmMono(15))
+                            .foregroundStyle(MPMMTheme.accent)
+                    }
+                    Button(role: .destructive) {
+                        showResetUsageAlert = true
+                    } label: {
+                        Text("集計をリセット")
+                    }
+                    .disabled(usageTracker.totalInputTokens == 0 && usageTracker.totalOutputTokens == 0)
+                } header: {
+                    Text("Gemini API利用料金")
+                } footer: {
+                    Text("このアプリ内でのトークン使用量から概算した金額です（1ドル=160円換算）。Google側の実際の請求額とは一致しない場合があります。")
+                        .foregroundStyle(MPMMTheme.textSecondary)
+                }
+                .listRowBackground(MPMMTheme.surface)
+            }
+            .scrollContentBackground(.hidden)
+            .background(MPMMTheme.background.ignoresSafeArea())
+            .navigationTitle("設定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .foregroundStyle(MPMMTheme.textSecondary)
+                    }
+                }
+            }
+            .alert("集計をリセットしますか？", isPresented: $showResetUsageAlert) {
+                Button("リセット", role: .destructive) {
+                    usageTracker.reset()
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("累計トークン数と概算金額の記録を消去します。")
+            }
+            .onAppear {
+                loadSettings()
+            }
+        }
+    }
+
+    // MARK: - 設定の読み込み
+
+    private func loadSettings() {
+        let ud = UserDefaults.standard
+        if let v = ud.object(forKey: "autoTranscribe") as? Bool { autoTranscribe = v }
+        if let v = ud.object(forKey: "autoSummarize") as? Bool { autoSummarize = v }
+        apiKeyText = KeychainService.load(key: "GeminiAPIKey") ?? ""
+    }
+
+    // MARK: - APIキー保存（NF-02）
+
+    private func saveAPIKey() {
+        do {
+            try KeychainService.save(key: "GeminiAPIKey", value: apiKeyText)
+            saveError = false
+            isSaved = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                isSaved = false
+            }
+        } catch {
+            saveError = true
+        }
+    }
+}

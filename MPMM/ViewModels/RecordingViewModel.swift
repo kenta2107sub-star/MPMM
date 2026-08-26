@@ -1,0 +1,321 @@
+import SwiftUI
+import CoreData
+import ActivityKit
+import Combine
+
+@MainActor
+class RecordingViewModel: ObservableObject {
+    @Published var elapsedSeconds: Int = 0
+    @Published var isRecording: Bool = false
+    @Published var isPaused: Bool = false
+    @Published var waveformLevels: [Float] = Array(repeating: 0.05, count: 8)
+    @Published var error: RecordingViewError? = nil
+    @Published var shouldShowMethodSheet: Bool = false
+    // FR-19：Live Activityの停止ボタンなど、SCR-03の停止ボタンを経由しない外部要因で録音が終了した際に
+    // trueへトグルする。Viewはこれを検知して画面を閉じる（自力では閉じる手段がなくなるため必須）
+    @Published var shouldDismissAfterExternalStop: Bool = false
+    private(set) var pendingRecordingId: UUID?
+    private(set) var pendingDuration: Double = 0
+
+    private let recorderService = AudioRecorderService.shared
+    private var currentRecording: Recording?
+    private var elapsedTimer: Timer?
+    private var waveTimer: Timer?
+    private var currentActivity: Activity<RecordingActivityAttributes>?
+    private var cancellables = Set<AnyCancellable>()
+
+    // アプリ内の経過時間表示とLive Activityの経過時間表示を同じ基準時刻から計算するための共有状態。
+    // 別々にカウントすると、アプリ内は1秒ごとの整数加算・Live Activityは連続計算という方式の違いにより
+    // 最大1秒程度のズレが生じるため、両方がこの値を参照するように統一する
+    private var recordingEffectiveStartDate = Date()
+    private var pausedElapsedSeconds: Double = 0
+
+    // FR-19：Live Activityの一時停止/再開・停止ボタンはAudioRecorderService.sharedを直接操作するため、
+    // その変化をここで購読してアプリ内の状態（タイマー・UI）にも反映させる
+    init() {
+        recorderService.$isPaused
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] paused in
+                self?.reconcilePausedState(paused)
+            }
+            .store(in: &cancellables)
+
+        recorderService.$isRecording
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] recording in
+                self?.reconcileRecordingStopped(recording)
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - 録音開始（FR-01）
+    func startRecording(context: NSManagedObjectContext) async {
+        let permitted = await recorderService.requestPermission()
+        guard permitted else {
+            error = .permissionDenied
+            return
+        }
+        do {
+            currentRecording = try await recorderService.startRecording(context: context)
+            isRecording = true
+            recordingEffectiveStartDate = Date()
+            pausedElapsedSeconds = 0
+            startTimers()
+            startLiveActivity()
+        } catch {
+            self.error = .startFailed(error)
+        }
+    }
+
+    // MARK: - 録音停止（FR-02）
+    // 戻り値: 方式選択シート（FR-16）を表示すべきかどうか。呼び出し元はfalseの場合のみ即座にdismissしてよい
+    @discardableResult
+    func stopRecording(context: NSManagedObjectContext, presentMethodChoice: Bool = true) async -> Bool {
+        stopTimers()
+        isRecording = false
+
+        guard let recording = currentRecording,
+              let recordingId = recording.id else { return false }
+
+        let duration = await recorderService.stopRecording()
+        endLiveActivity()
+        if duration <= 0 {
+            await context.perform {
+                if let filePath = recording.filePath {
+                    try? FileManager.default.removeItem(atPath: filePath)
+                }
+                context.delete(recording)
+                try? context.save()
+            }
+            error = .durationZero
+            return false
+        }
+
+        await context.perform {
+            recording.duration = duration
+            recording.status = RecordingStatus.idle.rawValue
+            try? context.save()
+        }
+
+        let autoTranscribe = UserDefaults.standard.object(forKey: "autoTranscribe") as? Bool ?? true
+        guard autoTranscribe, presentMethodChoice else { return false }
+
+        pendingRecordingId = recordingId
+        pendingDuration = duration
+        shouldShowMethodSheet = true
+        return true
+    }
+
+    // MARK: - 選択した方式でバックグラウンド実行（FR-16の選択結果）
+    func startBackgroundTranscription(method: TranscriptionMethod, context: NSManagedObjectContext) {
+        guard let recordingId = pendingRecordingId else { return }
+        Task {
+            do {
+                switch method {
+                case .onDevice:
+                    try await TranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
+                    let autoSummarize = UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
+                    if autoSummarize {
+                        try await SummarizationService.shared.summarize(recordingId: recordingId, context: context)
+                    }
+                case .cloud:
+                    // 要約への連鎖はCloudTranscriptionService.handleSuccess内で判定する（FR-18参照）。
+                    // アプリがアクティブな場合はそこで連鎖実行され、そうでない場合は次回起動時のFR-18に委ねられる
+                    try await CloudTranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
+                }
+            } catch {
+                print("[Background Processing Error]: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    // MARK: - 録音一時停止（FR-13）
+    // 実際の状態反映（タイマー停止・UI更新）はreconcilePausedState経由で行う。
+    // Live Activityからの一時停止操作と同じ経路に統一することで、操作元によらず一貫した挙動にする
+    func pauseRecording() {
+        recorderService.pauseRecording()
+    }
+
+    // MARK: - 録音再開（FR-13）
+    func resumeRecording() {
+        recorderService.resumeRecording()
+    }
+
+    // MARK: - 録音キャンセル
+    func cancelRecording(context: NSManagedObjectContext) async {
+        stopTimers()
+        isRecording = false
+        await recorderService.stopRecording()
+        endLiveActivity()
+
+        guard let recording = currentRecording else { return }
+        await context.perform {
+            if let filePath = recording.filePath {
+                try? FileManager.default.removeItem(atPath: filePath)
+            }
+            context.delete(recording)
+            try? context.save()
+        }
+        currentRecording = nil
+    }
+
+    func currentRecordingId() -> UUID? { currentRecording?.id }
+
+    var formattedElapsed: String {
+        let h = elapsedSeconds / 3600
+        let m = (elapsedSeconds % 3600) / 60
+        let s = elapsedSeconds % 60
+        return String(format: "%02d:%02d:%02d", h, m, s)
+    }
+
+    // MARK: - タイマー
+    private func startTimers() {
+        startElapsedTimer()
+        waveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                let level = self.recorderService.currentAveragePower()
+                self.waveformLevels = (0..<8).map { _ in
+                    max(0.05, level + Float.random(in: -0.1...0.1))
+                }
+            }
+        }
+    }
+
+    private func stopTimers() {
+        elapsedTimer?.invalidate(); elapsedTimer = nil
+        waveTimer?.invalidate(); waveTimer = nil
+        waveformLevels = Array(repeating: 0.05, count: 8)
+    }
+
+    // recordingEffectiveStartDateからの経過時間を計算する。1秒ごとの加算ではなく毎回Dateから再計算することで、
+    // Live Activity側の表示（同じrecordingEffectiveStartDateを参照）とズレないようにする
+    private func startElapsedTimer() {
+        elapsedTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.elapsedSeconds = Int(Date().timeIntervalSince(self.recordingEffectiveStartDate))
+            }
+        }
+    }
+
+    // MARK: - Live Activity / 外部操作との状態同期（FR-19）
+    // AudioRecorderService.sharedの変化（アプリ内操作・Live Activityのボタン操作いずれも経由する）を
+    // 検知し、アプリ内のタイマー・UI状態を追従させる
+    private func reconcilePausedState(_ paused: Bool) {
+        // recorderService.isRecordingも合わせて確認する。stopRecording()はisPaused→isRecordingの順に
+        // falseへ変化させるため、これがないと停止処理の一部として発火したisPaused変化を「再開」と誤認識する
+        guard isRecording, recorderService.isRecording, isPaused != paused else { return }
+        isPaused = paused
+        if paused {
+            pausedElapsedSeconds = Date().timeIntervalSince(recordingEffectiveStartDate)
+            elapsedSeconds = Int(pausedElapsedSeconds)
+            elapsedTimer?.invalidate()
+            elapsedTimer = nil
+            waveformLevels = Array(repeating: 0.05, count: 8)
+        } else {
+            recordingEffectiveStartDate = Date().addingTimeInterval(-pausedElapsedSeconds)
+            startElapsedTimer()
+        }
+        updateLiveActivity(isPaused: paused)
+    }
+
+    private func reconcileRecordingStopped(_ recording: Bool) {
+        // Live Activityの停止ボタンなど、stopRecording(context:)を経由しない停止を検知する
+        guard isRecording, !recording else { return }
+        isRecording = false
+        stopTimers()
+        currentActivity = nil
+        currentRecording = nil
+        // SCR-03には他に画面を閉じる手段がないため、Viewに通知して閉じさせる
+        shouldDismissAfterExternalStop = true
+    }
+
+    // MARK: - ライブアクティビティ（FR-19）
+    // recordingEffectiveStartDate/pausedElapsedSecondsはアプリ内の経過時間表示と共有しており、
+    // ここでは独自に計算せずそのまま渡す（ズレ防止）
+    private func startLiveActivity() {
+        guard let recordingId = currentRecording?.id else { return }
+        let attributes = RecordingActivityAttributes(recordingId: recordingId.uuidString)
+        let initialState = RecordingActivityAttributes.ContentState(
+            effectiveStartDate: recordingEffectiveStartDate,
+            pausedElapsedSeconds: pausedElapsedSeconds,
+            isPaused: false
+        )
+        do {
+            currentActivity = try Activity.request(attributes: attributes, content: .init(state: initialState, staleDate: nil))
+        } catch {
+            // FR-19 エラー①：Live Activity開始失敗は録音自体を止めない
+            print("[LiveActivity Error]: \(error.localizedDescription)")
+        }
+    }
+
+    private func updateLiveActivity(isPaused: Bool) {
+        guard let activity = currentActivity else { return }
+        Task {
+            var state = activity.content.state
+            state.effectiveStartDate = recordingEffectiveStartDate
+            state.pausedElapsedSeconds = pausedElapsedSeconds
+            state.isPaused = isPaused
+            await activity.update(ActivityContent(state: state, staleDate: nil))
+        }
+    }
+
+    private func endLiveActivity() {
+        guard let activity = currentActivity else { return }
+        currentActivity = nil
+        Task {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    // MARK: - ライブアクティビティからの停止（FR-19・StopRecordingIntent経由）
+    // RecordingViewModelのインスタンスが生存していない状態（アプリがバックグラウンド起動された場合等）
+    // でも呼び出せるよう、Core Dataからrecordingを直接取得して処理するstaticメソッドとして実装する。
+    // 方式選択シートは表示せず、"idle"状態で保存するのみ（ロック画面上ではシートを出せないため）
+    static func stopRecordingFromLiveActivity(recordingId: UUID, context: NSManagedObjectContext) async {
+        let duration = await AudioRecorderService.shared.stopRecording()
+        await context.perform {
+            let req = NSFetchRequest<Recording>(entityName: "Recording")
+            req.predicate = NSPredicate(format: "id == %@", recordingId as CVarArg)
+            req.fetchLimit = 1
+            guard let recording = try? context.fetch(req).first else { return }
+            if duration <= 0 {
+                if let filePath = recording.filePath {
+                    try? FileManager.default.removeItem(atPath: filePath)
+                }
+                context.delete(recording)
+            } else {
+                recording.duration = duration
+                recording.status = RecordingStatus.idle.rawValue
+            }
+            try? context.save()
+        }
+    }
+}
+
+// MARK: - エラー型
+
+enum RecordingViewError: LocalizedError, Equatable {
+    case permissionDenied
+    case startFailed(Error)
+    case stopFailed(Error)
+    case durationZero
+
+    static func == (lhs: RecordingViewError, rhs: RecordingViewError) -> Bool {
+        switch (lhs, rhs) {
+        case (.permissionDenied, .permissionDenied): return true
+        case (.durationZero, .durationZero): return true
+        default: return false
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .permissionDenied: return "マイクの使用が許可されていません"
+        case .startFailed: return "録音の開始に失敗しました"
+        case .stopFailed: return "録音の停止に失敗しました"
+        case .durationZero: return "録音データがありません"
+        }
+    }
+}

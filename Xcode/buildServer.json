@@ -1,0 +1,19 @@
+{
+	"name": "xcode build server",
+	"version": "1.3.0",
+	"bspVersion": "2.2.0",
+	"languages": [
+		"c",
+		"cpp",
+		"objective-c",
+		"objective-cpp",
+		"swift"
+	],
+	"argv": [
+		"/usr/local/bin/xcode-build-server"
+	],
+	"workspace": "/Users/hoshikenta/Desktop/\u4f5c\u696d\u30d5\u30a9\u30eb\u30c0/Claude/\u500b\u4eba\u958b\u767a/MPMM/Xcode/MPMM.xcodeproj/project.xcworkspace",
+	"build_root": "/Users/hoshikenta/Library/Developer/Xcode/DerivedData/MPMM-akyuwluvbggniyclkggdsfnaldkk",
+	"scheme": "MPMM",
+	"kind": "xcode"
+}

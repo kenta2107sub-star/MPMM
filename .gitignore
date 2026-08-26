@@ -1,0 +1,12 @@
+# Claude Code 作業用ファイル（プロジェクト指示・進捗管理）
+CLAUDE.md
+progress.md
+
+# macOS
+.DS_Store
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.build/

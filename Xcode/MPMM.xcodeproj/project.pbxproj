@@ -1,0 +1,1359 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		57F0EF3FFBF1C6FCC669FDD9 /* TranscriptionMethodSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B9BFD5124CD4E2F7C84CFA5 /* TranscriptionMethodSheetView.swift */; };
+		60F21007F0264035308139A7 /* RecordingLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 824CB9B91505E9D8F5276C3C /* RecordingLiveActivityWidget.swift */; };
+		6BF55B28FA611EF1D5D5CCFD /* RecordingControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B0048D2451224A70674CEF3 /* RecordingControlIntents.swift */; };
+		74F50B7B6B6579765ADB9AA7 /* TranscriptionEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FB134DEB3A8925914805991 /* TranscriptionEstimator.swift */; };
+		752B9701786EB4EDA4AF2546 /* RecordingStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19FCF6E8B05B0EA2C4BB4302 /* RecordingStatusTests.swift */; };
+		93A8EB3F1F9454C8D7C87E61 /* AutoSummarizeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 175E54A52ED5DA324698C5BC /* AutoSummarizeService.swift */; };
+		93E444B9835D7BC6384ECD4F /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C9212C93CE3C4CC5151713 /* Theme.swift */; };
+		9A833E5B1A172DCF113304AE /* UsageTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7B1278385F202F960740B5B /* UsageTracker.swift */; };
+		9BAE4E1EBB35E7DBFBBDD528 /* RecordingControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B0048D2451224A70674CEF3 /* RecordingControlIntents.swift */; };
+		AE37E1A9A8D69B02EFD0A9BD /* MarkdownTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EAA02CDC2153DA75334D5CE /* MarkdownTheme.swift */; };
+		C78F2A98FB64968975AC3640 /* RecordingRecoveryServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EE292BB94B7549EFA740EA1 /* RecordingRecoveryServiceTests.swift */; };
+		CF02DE0BA1CB294BD17F81DC /* CloudTranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7289896DDB1F2A76575A551B /* CloudTranscriptionService.swift */; };
+		D8AEDB6ADE4A08DFDDF5CF82 /* RecordingRecoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCCF2BEDEBB09C2271869C29 /* RecordingRecoveryService.swift */; };
+		DB09877CCF4BFAF59953FFA5 /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A58C825BC1A1E7FE8452977 /* RecordingActivityAttributes.swift */; };
+		DF707478B712D50D16DA22EA /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A58C825BC1A1E7FE8452977 /* RecordingActivityAttributes.swift */; };
+		E3215A2A2FEECABF00016E7A /* MPMM.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = E3215A282FEECABF00016E7A /* MPMM.xcdatamodeld */; };
+		E3215A392FEECE3700016E7A /* RecordingStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A2C2FEECE3700016E7A /* RecordingStatus.swift */; };
+		E3215A3A2FEECE3700016E7A /* Recording+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A2D2FEECE3700016E7A /* Recording+Extensions.swift */; };
+		E3215A3B2FEECE3700016E7A /* RecordingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A2F2FEECE3700016E7A /* RecordingViewModel.swift */; };
+		E3215A3C2FEECE3700016E7A /* RecordingDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A302FEECE3700016E7A /* RecordingDetailViewModel.swift */; };
+		E3215A3D2FEECE3700016E7A /* SummarizationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A322FEECE3700016E7A /* SummarizationService.swift */; };
+		E3215A3E2FEECE3700016E7A /* KeychainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A332FEECE3700016E7A /* KeychainService.swift */; };
+		E3215A3F2FEECE3700016E7A /* AudioPlayerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A342FEECE3700016E7A /* AudioPlayerService.swift */; };
+		E3215A402FEECE3700016E7A /* AudioRecorderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A352FEECE3700016E7A /* AudioRecorderService.swift */; };
+		E3215A412FEECE3700016E7A /* TranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A362FEECE3700016E7A /* TranscriptionService.swift */; };
+		E3215A422FEECE3700016E7A /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3215A382FEECE3700016E7A /* PersistenceController.swift */; };
+		E35C55F82FEE893B006486F7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E35C55F72FEE893B006486F7 /* Assets.xcassets */; };
+		E35C55FB2FEE893B006486F7 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E35C55FA2FEE893B006486F7 /* Preview Assets.xcassets */; };
+		E35C560D2FEE8A07006486F7 /* MockData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C56022FEE8A07006486F7 /* MockData.swift */; };
+		E35C560E2FEE8A07006486F7 /* MPMMApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C56042FEE8A07006486F7 /* MPMMApp.swift */; };
+		E35C560F2FEE8A07006486F7 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C56052FEE8A07006486F7 /* ContentView.swift */; };
+		E35C56102FEE8A07006486F7 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C56072FEE8A07006486F7 /* SettingsView.swift */; };
+		E35C56112FEE8A07006486F7 /* RecordingListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C56082FEE8A07006486F7 /* RecordingListView.swift */; };
+		E35C56122FEE8A07006486F7 /* RecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C56092FEE8A07006486F7 /* RecordingView.swift */; };
+		E35C56132FEE8A07006486F7 /* RecordingDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35C560A2FEE8A07006486F7 /* RecordingDetailView.swift */; };
+		E36D541C2FF20D610069C098 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = E36D541B2FF20D610069C098 /* MarkdownUI */; };
+		E38751E72FEFAB8500873EE1 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E387519F2FEFAA5100873EE1 /* WidgetKit.framework */; };
+		E38751E82FEFAB8500873EE1 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E38751A12FEFAA5200873EE1 /* SwiftUI.framework */; };
+		E38751F12FEFAB8A00873EE1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E38751F02FEFAB8A00873EE1 /* Assets.xcassets */; };
+		E38751F52FEFAB8A00873EE1 /* MPMMWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E38751E62FEFAB8500873EE1 /* MPMMWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E38751FF2FEFB2B600873EE1 /* MPMMWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38751FD2FEFB2B600873EE1 /* MPMMWidget.swift */; };
+		E38752002FEFB2B700873EE1 /* MPMMWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38751FE2FEFB2B600873EE1 /* MPMMWidgetBundle.swift */; };
+		E38752022FEFB71900873EE1 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38752012FEFB71900873EE1 /* Notifications.swift */; };
+		E38752062FEFCB4600873EE1 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = E38752052FEFCB4600873EE1 /* WhisperKit */; };
+		E3B14B80303C69F600BAB3F7 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B14B7F303C69F600BAB3F7 /* ShareViewController.swift */; };
+		E3B14B87303C69F600BAB3F7 /* MPMMShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E3B14B7D303C69F600BAB3F7 /* MPMMShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E3B14C02303C69F600BAB3F7 /* ShareExtensionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B14C01303C69F600BAB3F7 /* ShareExtensionView.swift */; };
+		E3B14C04303C69F600BAB3F7 /* PendingImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B14C03303C69F600BAB3F7 /* PendingImportService.swift */; };
+		E3B14C05303C69F600BAB3F7 /* PendingImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B14C03303C69F600BAB3F7 /* PendingImportService.swift */; };
+		E3FBFA0A302F0475004F4DFB /* MPMM Watch App Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = E3FBFA09302F0475004F4DFB /* MPMM Watch App Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E3FBFA0F302F0475004F4DFB /* MPMM_Watch_AppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FBFA0E302F0475004F4DFB /* MPMM_Watch_AppApp.swift */; };
+		E3FBFA13302F047D004F4DFB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E3FBFA12302F047D004F4DFB /* Assets.xcassets */; };
+		E3FBFA16302F047D004F4DFB /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E3FBFA15302F047D004F4DFB /* Preview Assets.xcassets */; };
+		E3FBFC02302F0475004F4DFB /* WatchAudioRecorderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FBFC01302F0475004F4DFB /* WatchAudioRecorderService.swift */; };
+		E3FBFC05302F0475004F4DFB /* WatchRecordingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FBFC04302F0475004F4DFB /* WatchRecordingViewModel.swift */; };
+		E3FBFC08302F0475004F4DFB /* WatchRecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FBFC07302F0475004F4DFB /* WatchRecordingView.swift */; };
+		E3FBFD02302F0475004F4DFB /* RecordingSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FBFD01302F0475004F4DFB /* RecordingSyncService.swift */; };
+		FE63E4D2C29ED5E722465126 /* UsageTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		E38751F32FEFAB8A00873EE1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E35C55E82FEE8930006486F7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E38751E52FEFAB8500873EE1;
+			remoteInfo = MPMMWidgetExtension;
+		};
+		E3B14B85303C69F600BAB3F7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E35C55E82FEE8930006486F7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E3B14B7C303C69F500BAB3F7;
+			remoteInfo = MPMMShareExtension;
+		};
+		E3FBFA0B302F0475004F4DFB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E35C55E82FEE8930006486F7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E3FBFA08302F0475004F4DFB;
+			remoteInfo = "MPMM Watch App Watch App";
+		};
+		E607720DCCCFD4D86B6EEB30 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E35C55E82FEE8930006486F7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E35C55EF2FEE8930006486F7;
+			remoteInfo = MPMM;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E38751B32FEFAA5900873EE1 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				E38751F52FEFAB8A00873EE1 /* MPMMWidgetExtension.appex in Embed Foundation Extensions */,
+				E3B14B87303C69F600BAB3F7 /* MPMMShareExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3FBFA19302F047D004F4DFB /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				E3FBFA0A302F0475004F4DFB /* MPMM Watch App Watch App.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		175E54A52ED5DA324698C5BC /* AutoSummarizeService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AutoSummarizeService.swift; sourceTree = "<group>"; };
+		186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UsageTrackerTests.swift; sourceTree = "<group>"; };
+		19FCF6E8B05B0EA2C4BB4302 /* RecordingStatusTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingStatusTests.swift; sourceTree = "<group>"; };
+		2B9BFD5124CD4E2F7C84CFA5 /* TranscriptionMethodSheetView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TranscriptionMethodSheetView.swift; sourceTree = "<group>"; };
+		2EE292BB94B7549EFA740EA1 /* RecordingRecoveryServiceTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingRecoveryServiceTests.swift; sourceTree = "<group>"; };
+		3EAA02CDC2153DA75334D5CE /* MarkdownTheme.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MarkdownTheme.swift; sourceTree = "<group>"; };
+		6A58C825BC1A1E7FE8452977 /* RecordingActivityAttributes.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingActivityAttributes.swift; sourceTree = "<group>"; };
+		7289896DDB1F2A76575A551B /* CloudTranscriptionService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CloudTranscriptionService.swift; sourceTree = "<group>"; };
+		824CB9B91505E9D8F5276C3C /* RecordingLiveActivityWidget.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = RecordingLiveActivityWidget.swift; path = ../../MPMMWidget/RecordingLiveActivityWidget.swift; sourceTree = "<group>"; };
+		8FB134DEB3A8925914805991 /* TranscriptionEstimator.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TranscriptionEstimator.swift; sourceTree = "<group>"; };
+		9B0048D2451224A70674CEF3 /* RecordingControlIntents.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingControlIntents.swift; sourceTree = "<group>"; };
+		C7C9212C93CE3C4CC5151713 /* Theme.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		D7B1278385F202F960740B5B /* UsageTracker.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UsageTracker.swift; sourceTree = "<group>"; };
+		DCCF2BEDEBB09C2271869C29 /* RecordingRecoveryService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingRecoveryService.swift; sourceTree = "<group>"; };
+		E3215A292FEECABF00016E7A /* MPMM.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = MPMM.xcdatamodel; sourceTree = "<group>"; };
+		E3215A2C2FEECE3700016E7A /* RecordingStatus.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingStatus.swift; sourceTree = "<group>"; };
+		E3215A2D2FEECE3700016E7A /* Recording+Extensions.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Recording+Extensions.swift"; sourceTree = "<group>"; };
+		E3215A2F2FEECE3700016E7A /* RecordingViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingViewModel.swift; sourceTree = "<group>"; };
+		E3215A302FEECE3700016E7A /* RecordingDetailViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingDetailViewModel.swift; sourceTree = "<group>"; };
+		E3215A322FEECE3700016E7A /* SummarizationService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SummarizationService.swift; sourceTree = "<group>"; };
+		E3215A332FEECE3700016E7A /* KeychainService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
+		E3215A342FEECE3700016E7A /* AudioPlayerService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AudioPlayerService.swift; sourceTree = "<group>"; };
+		E3215A352FEECE3700016E7A /* AudioRecorderService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AudioRecorderService.swift; sourceTree = "<group>"; };
+		E3215A362FEECE3700016E7A /* TranscriptionService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TranscriptionService.swift; sourceTree = "<group>"; };
+		E3215A382FEECE3700016E7A /* PersistenceController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PersistenceController.swift; sourceTree = "<group>"; };
+		E35C55F02FEE8930006486F7 /* MPMM.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MPMM.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E35C55F72FEE893B006486F7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E35C55FA2FEE893B006486F7 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
+		E35C56022FEE8A07006486F7 /* MockData.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MockData.swift; sourceTree = "<group>"; };
+		E35C56042FEE8A07006486F7 /* MPMMApp.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MPMMApp.swift; sourceTree = "<group>"; };
+		E35C56052FEE8A07006486F7 /* ContentView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		E35C56072FEE8A07006486F7 /* SettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		E35C56082FEE8A07006486F7 /* RecordingListView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingListView.swift; sourceTree = "<group>"; };
+		E35C56092FEE8A07006486F7 /* RecordingView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingView.swift; sourceTree = "<group>"; };
+		E35C560A2FEE8A07006486F7 /* RecordingDetailView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingDetailView.swift; sourceTree = "<group>"; };
+		E38751982FEFA9F100873EE1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		E387519F2FEFAA5100873EE1 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		E38751A12FEFAA5200873EE1 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		E38751E62FEFAB8500873EE1 /* MPMMWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MPMMWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E38751F02FEFAB8A00873EE1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E38751F22FEFAB8A00873EE1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		E38751FD2FEFB2B600873EE1 /* MPMMWidget.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = MPMMWidget.swift; path = ../../MPMMWidget/MPMMWidget.swift; sourceTree = "<group>"; };
+		E38751FE2FEFB2B600873EE1 /* MPMMWidgetBundle.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = MPMMWidgetBundle.swift; path = ../../MPMMWidget/MPMMWidgetBundle.swift; sourceTree = "<group>"; };
+		E38752012FEFB71900873EE1 /* Notifications.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
+		E3B14B7D303C69F600BAB3F7 /* MPMMShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MPMMShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E3B14B7F303C69F600BAB3F7 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		E3B14B84303C69F600BAB3F7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		E3B14B8B303C828F00BAB3F7 /* MPMM.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MPMM.entitlements; sourceTree = "<group>"; };
+		E3B14B8C303C82E700BAB3F7 /* MPMMShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MPMMShareExtension.entitlements; sourceTree = "<group>"; };
+		E3B14C01303C69F600BAB3F7 /* ShareExtensionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtensionView.swift; sourceTree = "<group>"; };
+		E3B14C03303C69F600BAB3F7 /* PendingImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingImportService.swift; sourceTree = "<group>"; };
+		E3FBFA04302F0475004F4DFB /* MPMM Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MPMM Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		E3FBFA09302F0475004F4DFB /* MPMM Watch App Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MPMM Watch App Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		E3FBFA0E302F0475004F4DFB /* MPMM_Watch_AppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MPMM_Watch_AppApp.swift; sourceTree = "<group>"; };
+		E3FBFA12302F047D004F4DFB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E3FBFA15302F047D004F4DFB /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
+		E3FBFC01302F0475004F4DFB /* WatchAudioRecorderService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAudioRecorderService.swift; sourceTree = "<group>"; };
+		E3FBFC04302F0475004F4DFB /* WatchRecordingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRecordingViewModel.swift; sourceTree = "<group>"; };
+		E3FBFC07302F0475004F4DFB /* WatchRecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRecordingView.swift; sourceTree = "<group>"; };
+		E3FBFD01302F0475004F4DFB /* RecordingSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingSyncService.swift; sourceTree = "<group>"; };
+		EE782F35FAE72D20BEB8CC7A /* MPMMTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MPMMTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DB45E4DC382F657A25252C6F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E35C55ED2FEE8930006486F7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E38752062FEFCB4600873EE1 /* WhisperKit in Frameworks */,
+				E36D541C2FF20D610069C098 /* MarkdownUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E38751E32FEFAB8500873EE1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E38751E82FEFAB8500873EE1 /* SwiftUI.framework in Frameworks */,
+				E38751E72FEFAB8500873EE1 /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3B14B7A303C69F500BAB3F7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3FBFA06302F0475004F4DFB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		136771FC9CEBF895C753DAB1 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				19FCF6E8B05B0EA2C4BB4302 /* RecordingStatusTests.swift */,
+				186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */,
+				2EE292BB94B7549EFA740EA1 /* RecordingRecoveryServiceTests.swift */,
+			);
+			name = Tests;
+			path = ../MPMM/Tests;
+			sourceTree = "<group>";
+		};
+		684CC06E267590189A89672B /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				C7C9212C93CE3C4CC5151713 /* Theme.swift */,
+				3EAA02CDC2153DA75334D5CE /* MarkdownTheme.swift */,
+			);
+			name = Theme;
+			path = ../../MPMM/Theme;
+			sourceTree = "<group>";
+		};
+		A587503A90704A31740BB5D0 /* Activity */ = {
+			isa = PBXGroup;
+			children = (
+				6A58C825BC1A1E7FE8452977 /* RecordingActivityAttributes.swift */,
+				9B0048D2451224A70674CEF3 /* RecordingControlIntents.swift */,
+			);
+			name = Activity;
+			path = ../../MPMM/Activity;
+			sourceTree = "<group>";
+		};
+		E3215A2B2FEECE3700016E7A /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				E3215A2C2FEECE3700016E7A /* RecordingStatus.swift */,
+				E3215A2D2FEECE3700016E7A /* Recording+Extensions.swift */,
+			);
+			name = Models;
+			path = ../../MPMM/Models;
+			sourceTree = "<group>";
+		};
+		E3215A2E2FEECE3700016E7A /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				E3215A2F2FEECE3700016E7A /* RecordingViewModel.swift */,
+				E3215A302FEECE3700016E7A /* RecordingDetailViewModel.swift */,
+			);
+			name = ViewModels;
+			path = ../../MPMM/ViewModels;
+			sourceTree = "<group>";
+		};
+		E3215A312FEECE3700016E7A /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				E3215A322FEECE3700016E7A /* SummarizationService.swift */,
+				E3215A332FEECE3700016E7A /* KeychainService.swift */,
+				E3215A342FEECE3700016E7A /* AudioPlayerService.swift */,
+				E3215A352FEECE3700016E7A /* AudioRecorderService.swift */,
+				E3215A362FEECE3700016E7A /* TranscriptionService.swift */,
+				D7B1278385F202F960740B5B /* UsageTracker.swift */,
+				DCCF2BEDEBB09C2271869C29 /* RecordingRecoveryService.swift */,
+				7289896DDB1F2A76575A551B /* CloudTranscriptionService.swift */,
+				175E54A52ED5DA324698C5BC /* AutoSummarizeService.swift */,
+				E3FBFD01302F0475004F4DFB /* RecordingSyncService.swift */,
+				E3B14C03303C69F600BAB3F7 /* PendingImportService.swift */,
+				8FB134DEB3A8925914805991 /* TranscriptionEstimator.swift */,
+			);
+			name = Services;
+			path = ../../MPMM/Services;
+			sourceTree = "<group>";
+		};
+		E3215A372FEECE3700016E7A /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				E38752012FEFB71900873EE1 /* Notifications.swift */,
+				E3215A382FEECE3700016E7A /* PersistenceController.swift */,
+			);
+			name = Core;
+			path = ../../MPMM/Core;
+			sourceTree = "<group>";
+		};
+		E35C55E72FEE8930006486F7 = {
+			isa = PBXGroup;
+			children = (
+				E3215A282FEECABF00016E7A /* MPMM.xcdatamodeld */,
+				E35C55F22FEE8930006486F7 /* MPMM */,
+				E38751E92FEFAB8600873EE1 /* MPMMWidget */,
+				136771FC9CEBF895C753DAB1 /* Tests */,
+				E3FBFA0D302F0475004F4DFB /* MPMM Watch App Watch App */,
+				E3B14B7E303C69F600BAB3F7 /* MPMMShareExtension */,
+				E387519E2FEFAA5100873EE1 /* Frameworks */,
+				E35C55F12FEE8930006486F7 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E35C55F12FEE8930006486F7 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E35C55F02FEE8930006486F7 /* MPMM.app */,
+				E38751E62FEFAB8500873EE1 /* MPMMWidgetExtension.appex */,
+				EE782F35FAE72D20BEB8CC7A /* MPMMTests.xctest */,
+				E3FBFA04302F0475004F4DFB /* MPMM Watch App.app */,
+				E3FBFA09302F0475004F4DFB /* MPMM Watch App Watch App.app */,
+				E3B14B7D303C69F600BAB3F7 /* MPMMShareExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E35C55F22FEE8930006486F7 /* MPMM */ = {
+			isa = PBXGroup;
+			children = (
+				E3B14B8B303C828F00BAB3F7 /* MPMM.entitlements */,
+				E38751982FEFA9F100873EE1 /* Info.plist */,
+				E3215A372FEECE3700016E7A /* Core */,
+				E3215A2B2FEECE3700016E7A /* Models */,
+				A587503A90704A31740BB5D0 /* Activity */,
+				E3215A312FEECE3700016E7A /* Services */,
+				E3215A2E2FEECE3700016E7A /* ViewModels */,
+				E35C56032FEE8A07006486F7 /* App */,
+				E35C56012FEE8A07006486F7 /* MockData */,
+				E35C56062FEE8A07006486F7 /* Views */,
+				684CC06E267590189A89672B /* Theme */,
+				E35C55F72FEE893B006486F7 /* Assets.xcassets */,
+				E35C55F92FEE893B006486F7 /* Preview Content */,
+			);
+			path = MPMM;
+			sourceTree = "<group>";
+		};
+		E35C55F92FEE893B006486F7 /* Preview Content */ = {
+			isa = PBXGroup;
+			children = (
+				E35C55FA2FEE893B006486F7 /* Preview Assets.xcassets */,
+			);
+			path = "Preview Content";
+			sourceTree = "<group>";
+		};
+		E35C56012FEE8A07006486F7 /* MockData */ = {
+			isa = PBXGroup;
+			children = (
+				E35C56022FEE8A07006486F7 /* MockData.swift */,
+			);
+			name = MockData;
+			path = ../../MPMM/MockData;
+			sourceTree = "<group>";
+		};
+		E35C56032FEE8A07006486F7 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				E35C56042FEE8A07006486F7 /* MPMMApp.swift */,
+				E35C56052FEE8A07006486F7 /* ContentView.swift */,
+			);
+			name = App;
+			path = ../../MPMM/App;
+			sourceTree = "<group>";
+		};
+		E35C56062FEE8A07006486F7 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				E35C56072FEE8A07006486F7 /* SettingsView.swift */,
+				E35C56082FEE8A07006486F7 /* RecordingListView.swift */,
+				E35C56092FEE8A07006486F7 /* RecordingView.swift */,
+				E35C560A2FEE8A07006486F7 /* RecordingDetailView.swift */,
+				2B9BFD5124CD4E2F7C84CFA5 /* TranscriptionMethodSheetView.swift */,
+			);
+			name = Views;
+			path = ../../MPMM/Views;
+			sourceTree = "<group>";
+		};
+		E387519E2FEFAA5100873EE1 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				E387519F2FEFAA5100873EE1 /* WidgetKit.framework */,
+				E38751A12FEFAA5200873EE1 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		E38751E92FEFAB8600873EE1 /* MPMMWidget */ = {
+			isa = PBXGroup;
+			children = (
+				E38751FD2FEFB2B600873EE1 /* MPMMWidget.swift */,
+				E38751FE2FEFB2B600873EE1 /* MPMMWidgetBundle.swift */,
+				824CB9B91505E9D8F5276C3C /* RecordingLiveActivityWidget.swift */,
+				E38751F02FEFAB8A00873EE1 /* Assets.xcassets */,
+				E38751F22FEFAB8A00873EE1 /* Info.plist */,
+			);
+			path = MPMMWidget;
+			sourceTree = "<group>";
+		};
+		E3B14B7E303C69F600BAB3F7 /* MPMMShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				E3B14B8C303C82E700BAB3F7 /* MPMMShareExtension.entitlements */,
+				E3B14B7F303C69F600BAB3F7 /* ShareViewController.swift */,
+				E3B14C01303C69F600BAB3F7 /* ShareExtensionView.swift */,
+				E3B14B84303C69F600BAB3F7 /* Info.plist */,
+			);
+			path = MPMMShareExtension;
+			sourceTree = "<group>";
+		};
+		E3FBFA0D302F0475004F4DFB /* MPMM Watch App Watch App */ = {
+			isa = PBXGroup;
+			children = (
+				E3FBFA0E302F0475004F4DFB /* MPMM_Watch_AppApp.swift */,
+				E3FBFC03302F0475004F4DFB /* Services */,
+				E3FBFC06302F0475004F4DFB /* ViewModels */,
+				E3FBFC09302F0475004F4DFB /* Views */,
+				E3FBFA12302F047D004F4DFB /* Assets.xcassets */,
+				E3FBFA14302F047D004F4DFB /* Preview Content */,
+			);
+			path = "MPMM Watch App Watch App";
+			sourceTree = "<group>";
+		};
+		E3FBFA14302F047D004F4DFB /* Preview Content */ = {
+			isa = PBXGroup;
+			children = (
+				E3FBFA15302F047D004F4DFB /* Preview Assets.xcassets */,
+			);
+			path = "Preview Content";
+			sourceTree = "<group>";
+		};
+		E3FBFC03302F0475004F4DFB /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				E3FBFC01302F0475004F4DFB /* WatchAudioRecorderService.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		E3FBFC06302F0475004F4DFB /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				E3FBFC04302F0475004F4DFB /* WatchRecordingViewModel.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		E3FBFC09302F0475004F4DFB /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				E3FBFC07302F0475004F4DFB /* WatchRecordingView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5361EA1D75383EFCEE089D18 /* MPMMTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3CB7A751333F62E7291825CA /* Build configuration list for PBXNativeTarget "MPMMTests" */;
+			buildPhases = (
+				58C270743756B1CC0055727D /* Sources */,
+				DB45E4DC382F657A25252C6F /* Frameworks */,
+				D7EEC03073B8F85ED9D9FBF3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BDA561956DA26E75D2A86C3F /* PBXTargetDependency */,
+			);
+			name = MPMMTests;
+			productName = MPMMTests;
+			productReference = EE782F35FAE72D20BEB8CC7A /* MPMMTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		E35C55EF2FEE8930006486F7 /* MPMM */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E35C55FE2FEE893B006486F7 /* Build configuration list for PBXNativeTarget "MPMM" */;
+			buildPhases = (
+				E35C55EC2FEE8930006486F7 /* Sources */,
+				E35C55ED2FEE8930006486F7 /* Frameworks */,
+				E35C55EE2FEE8930006486F7 /* Resources */,
+				E38751B32FEFAA5900873EE1 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E38751F42FEFAB8A00873EE1 /* PBXTargetDependency */,
+				E3B14B86303C69F600BAB3F7 /* PBXTargetDependency */,
+			);
+			name = MPMM;
+			packageProductDependencies = (
+				E38752052FEFCB4600873EE1 /* WhisperKit */,
+				E36D541B2FF20D610069C098 /* MarkdownUI */,
+			);
+			productName = MPMM;
+			productReference = E35C55F02FEE8930006486F7 /* MPMM.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E38751E52FEFAB8500873EE1 /* MPMMWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E38751F62FEFAB8A00873EE1 /* Build configuration list for PBXNativeTarget "MPMMWidgetExtension" */;
+			buildPhases = (
+				E38751E22FEFAB8500873EE1 /* Sources */,
+				E38751E32FEFAB8500873EE1 /* Frameworks */,
+				E38751E42FEFAB8500873EE1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MPMMWidgetExtension;
+			productName = MPMMWidgetExtension;
+			productReference = E38751E62FEFAB8500873EE1 /* MPMMWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E3B14B7C303C69F500BAB3F7 /* MPMMShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E3B14B8A303C69F700BAB3F7 /* Build configuration list for PBXNativeTarget "MPMMShareExtension" */;
+			buildPhases = (
+				E3B14B79303C69F500BAB3F7 /* Sources */,
+				E3B14B7A303C69F500BAB3F7 /* Frameworks */,
+				E3B14B7B303C69F500BAB3F7 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MPMMShareExtension;
+			productName = MPMMShareExtension;
+			productReference = E3B14B7D303C69F600BAB3F7 /* MPMMShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E3FBFA03302F0475004F4DFB /* MPMM Watch App */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E3FBFA1D302F047D004F4DFB /* Build configuration list for PBXNativeTarget "MPMM Watch App" */;
+			buildPhases = (
+				E3FBFA02302F0475004F4DFB /* Resources */,
+				E3FBFA19302F047D004F4DFB /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E3FBFA0C302F0475004F4DFB /* PBXTargetDependency */,
+			);
+			name = "MPMM Watch App";
+			productName = "MPMM Watch App";
+			productReference = E3FBFA04302F0475004F4DFB /* MPMM Watch App.app */;
+			productType = "com.apple.product-type.application.watchapp2-container";
+		};
+		E3FBFA08302F0475004F4DFB /* MPMM Watch App Watch App */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E3FBFA1C302F047D004F4DFB /* Build configuration list for PBXNativeTarget "MPMM Watch App Watch App" */;
+			buildPhases = (
+				E3FBFA05302F0475004F4DFB /* Sources */,
+				E3FBFA06302F0475004F4DFB /* Frameworks */,
+				E3FBFA07302F0475004F4DFB /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "MPMM Watch App Watch App";
+			productName = "MPMM Watch App Watch App";
+			productReference = E3FBFA09302F0475004F4DFB /* MPMM Watch App Watch App.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E35C55E82FEE8930006486F7 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1520;
+				LastUpgradeCheck = 1520;
+				TargetAttributes = {
+					5361EA1D75383EFCEE089D18 = {
+						CreatedOnToolsVersion = 15.2;
+						TestTargetID = E35C55EF2FEE8930006486F7;
+					};
+					E35C55EF2FEE8930006486F7 = {
+						CreatedOnToolsVersion = 15.2;
+					};
+					E38751E52FEFAB8500873EE1 = {
+						CreatedOnToolsVersion = 15.2;
+						LastSwiftMigration = 1520;
+					};
+					E3B14B7C303C69F500BAB3F7 = {
+						CreatedOnToolsVersion = 15.2;
+					};
+					E3FBFA03302F0475004F4DFB = {
+						CreatedOnToolsVersion = 15.2;
+					};
+					E3FBFA08302F0475004F4DFB = {
+						CreatedOnToolsVersion = 15.2;
+					};
+				};
+			};
+			buildConfigurationList = E35C55EB2FEE8930006486F7 /* Build configuration list for PBXProject "MPMM" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E35C55E72FEE8930006486F7;
+			packageReferences = (
+				E38752042FEFC91500873EE1 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */,
+				E36D541A2FF20D610069C098 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
+			);
+			productRefGroup = E35C55F12FEE8930006486F7 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E35C55EF2FEE8930006486F7 /* MPMM */,
+				E38751E52FEFAB8500873EE1 /* MPMMWidgetExtension */,
+				5361EA1D75383EFCEE089D18 /* MPMMTests */,
+				E3FBFA03302F0475004F4DFB /* MPMM Watch App */,
+				E3FBFA08302F0475004F4DFB /* MPMM Watch App Watch App */,
+				E3B14B7C303C69F500BAB3F7 /* MPMMShareExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D7EEC03073B8F85ED9D9FBF3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E35C55EE2FEE8930006486F7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E35C55FB2FEE893B006486F7 /* Preview Assets.xcassets in Resources */,
+				E35C55F82FEE893B006486F7 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E38751E42FEFAB8500873EE1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E38751F12FEFAB8A00873EE1 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3B14B7B303C69F500BAB3F7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3FBFA02302F0475004F4DFB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3FBFA07302F0475004F4DFB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E3FBFA16302F047D004F4DFB /* Preview Assets.xcassets in Resources */,
+				E3FBFA13302F047D004F4DFB /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		58C270743756B1CC0055727D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				752B9701786EB4EDA4AF2546 /* RecordingStatusTests.swift in Sources */,
+				FE63E4D2C29ED5E722465126 /* UsageTrackerTests.swift in Sources */,
+				C78F2A98FB64968975AC3640 /* RecordingRecoveryServiceTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E35C55EC2FEE8930006486F7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E38752022FEFB71900873EE1 /* Notifications.swift in Sources */,
+				93E444B9835D7BC6384ECD4F /* Theme.swift in Sources */,
+				AE37E1A9A8D69B02EFD0A9BD /* MarkdownTheme.swift in Sources */,
+				E3215A3A2FEECE3700016E7A /* Recording+Extensions.swift in Sources */,
+				E35C560E2FEE8A07006486F7 /* MPMMApp.swift in Sources */,
+				E3215A3F2FEECE3700016E7A /* AudioPlayerService.swift in Sources */,
+				E3215A412FEECE3700016E7A /* TranscriptionService.swift in Sources */,
+				E35C56112FEE8A07006486F7 /* RecordingListView.swift in Sources */,
+				E3215A3B2FEECE3700016E7A /* RecordingViewModel.swift in Sources */,
+				E3215A2A2FEECABF00016E7A /* MPMM.xcdatamodeld in Sources */,
+				E3215A402FEECE3700016E7A /* AudioRecorderService.swift in Sources */,
+				E35C56122FEE8A07006486F7 /* RecordingView.swift in Sources */,
+				E3215A3C2FEECE3700016E7A /* RecordingDetailViewModel.swift in Sources */,
+				E3215A3E2FEECE3700016E7A /* KeychainService.swift in Sources */,
+				E35C56102FEE8A07006486F7 /* SettingsView.swift in Sources */,
+				E3215A422FEECE3700016E7A /* PersistenceController.swift in Sources */,
+				E35C560D2FEE8A07006486F7 /* MockData.swift in Sources */,
+				E35C56132FEE8A07006486F7 /* RecordingDetailView.swift in Sources */,
+				E3215A3D2FEECE3700016E7A /* SummarizationService.swift in Sources */,
+				9A833E5B1A172DCF113304AE /* UsageTracker.swift in Sources */,
+				D8AEDB6ADE4A08DFDDF5CF82 /* RecordingRecoveryService.swift in Sources */,
+				CF02DE0BA1CB294BD17F81DC /* CloudTranscriptionService.swift in Sources */,
+				DB09877CCF4BFAF59953FFA5 /* RecordingActivityAttributes.swift in Sources */,
+				9BAE4E1EBB35E7DBFBBDD528 /* RecordingControlIntents.swift in Sources */,
+				93A8EB3F1F9454C8D7C87E61 /* AutoSummarizeService.swift in Sources */,
+				E3FBFD02302F0475004F4DFB /* RecordingSyncService.swift in Sources */,
+				E3B14C04303C69F600BAB3F7 /* PendingImportService.swift in Sources */,
+				74F50B7B6B6579765ADB9AA7 /* TranscriptionEstimator.swift in Sources */,
+				57F0EF3FFBF1C6FCC669FDD9 /* TranscriptionMethodSheetView.swift in Sources */,
+				E35C560F2FEE8A07006486F7 /* ContentView.swift in Sources */,
+				E3215A392FEECE3700016E7A /* RecordingStatus.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E38751E22FEFAB8500873EE1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E38752002FEFB2B700873EE1 /* MPMMWidgetBundle.swift in Sources */,
+				E38751FF2FEFB2B600873EE1 /* MPMMWidget.swift in Sources */,
+				DF707478B712D50D16DA22EA /* RecordingActivityAttributes.swift in Sources */,
+				6BF55B28FA611EF1D5D5CCFD /* RecordingControlIntents.swift in Sources */,
+				60F21007F0264035308139A7 /* RecordingLiveActivityWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3B14B79303C69F500BAB3F7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E3B14B80303C69F600BAB3F7 /* ShareViewController.swift in Sources */,
+				E3B14C02303C69F600BAB3F7 /* ShareExtensionView.swift in Sources */,
+				E3B14C05303C69F600BAB3F7 /* PendingImportService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3FBFA05302F0475004F4DFB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E3FBFA0F302F0475004F4DFB /* MPMM_Watch_AppApp.swift in Sources */,
+				E3FBFC02302F0475004F4DFB /* WatchAudioRecorderService.swift in Sources */,
+				E3FBFC05302F0475004F4DFB /* WatchRecordingViewModel.swift in Sources */,
+				E3FBFC08302F0475004F4DFB /* WatchRecordingView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		BDA561956DA26E75D2A86C3F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E35C55EF2FEE8930006486F7 /* MPMM */;
+			targetProxy = E607720DCCCFD4D86B6EEB30 /* PBXContainerItemProxy */;
+		};
+		E38751F42FEFAB8A00873EE1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E38751E52FEFAB8500873EE1 /* MPMMWidgetExtension */;
+			targetProxy = E38751F32FEFAB8A00873EE1 /* PBXContainerItemProxy */;
+		};
+		E3B14B86303C69F600BAB3F7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E3B14B7C303C69F500BAB3F7 /* MPMMShareExtension */;
+			targetProxy = E3B14B85303C69F600BAB3F7 /* PBXContainerItemProxy */;
+		};
+		E3FBFA0C302F0475004F4DFB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E3FBFA08302F0475004F4DFB /* MPMM Watch App Watch App */;
+			targetProxy = E3FBFA0B302F0475004F4DFB /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		87FABD8A47E646625407FD84 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMMTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MPMM.app/MPMM";
+			};
+			name = Release;
+		};
+		E35C55FC2FEE893B006486F7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		E35C55FD2FEE893B006486F7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E35C55FF2FEE893B006486F7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = MPMM/MPMM.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "\"MPMM/Preview Content\"";
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MPMM/Info.plist;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "会議の録音にマイクを使用します。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "会議の文字起こしに音声認識を使用します。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) APP_TARGET";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E35C56002FEE893B006486F7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = MPMM/MPMM.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "\"MPMM/Preview Content\"";
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MPMM/Info.plist;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "会議の録音にマイクを使用します。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "会議の文字起こしに音声認識を使用します。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) APP_TARGET";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E38751F72FEFAB8A00873EE1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MPMMWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = MPMMWidget;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM.MPMMWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E38751F82FEFAB8A00873EE1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MPMMWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = MPMMWidget;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM.MPMMWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E3B14B88303C69F700BAB3F7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MPMMShareExtension/MPMMShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MPMMShareExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = MPMMShareExtension;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM.MPMMShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E3B14B89303C69F700BAB3F7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MPMMShareExtension/MPMMShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MPMMShareExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = MPMMShareExtension;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM.MPMMShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E3FBFA17302F047D004F4DFB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				INFOPLIST_KEY_CFBundleDisplayName = "MPMM Watch App";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM.watchapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		E3FBFA18302F047D004F4DFB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				INFOPLIST_KEY_CFBundleDisplayName = "MPMM Watch App";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM.watchapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		E3FBFA1A302F047D004F4DFB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "\"MPMM Watch App Watch App/Preview Content\"";
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "MPMM Watch App";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "マイクを使用して会議を録音します";
+				INFOPLIST_KEY_UIBackgroundModes = audio;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.hoshikenta.MPMM;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 8.0;
+			};
+			name = Debug;
+		};
+		E3FBFA1B302F047D004F4DFB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "\"MPMM Watch App Watch App/Preview Content\"";
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "MPMM Watch App";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "マイクを使用して会議を録音します";
+				INFOPLIST_KEY_UIBackgroundModes = audio;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.hoshikenta.MPMM;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMM.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 8.0;
+			};
+			name = Release;
+		};
+		F01338B5CC776DBFB8068C02 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AATT2S7YBZ;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoshikenta.MPMMTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MPMM.app/MPMM";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3CB7A751333F62E7291825CA /* Build configuration list for PBXNativeTarget "MPMMTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F01338B5CC776DBFB8068C02 /* Debug */,
+				87FABD8A47E646625407FD84 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E35C55EB2FEE8930006486F7 /* Build configuration list for PBXProject "MPMM" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E35C55FC2FEE893B006486F7 /* Debug */,
+				E35C55FD2FEE893B006486F7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E35C55FE2FEE893B006486F7 /* Build configuration list for PBXNativeTarget "MPMM" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E35C55FF2FEE893B006486F7 /* Debug */,
+				E35C56002FEE893B006486F7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E38751F62FEFAB8A00873EE1 /* Build configuration list for PBXNativeTarget "MPMMWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E38751F72FEFAB8A00873EE1 /* Debug */,
+				E38751F82FEFAB8A00873EE1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E3B14B8A303C69F700BAB3F7 /* Build configuration list for PBXNativeTarget "MPMMShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E3B14B88303C69F700BAB3F7 /* Debug */,
+				E3B14B89303C69F700BAB3F7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E3FBFA1C302F047D004F4DFB /* Build configuration list for PBXNativeTarget "MPMM Watch App Watch App" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E3FBFA1A302F047D004F4DFB /* Debug */,
+				E3FBFA1B302F047D004F4DFB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E3FBFA1D302F047D004F4DFB /* Build configuration list for PBXNativeTarget "MPMM Watch App" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E3FBFA17302F047D004F4DFB /* Debug */,
+				E3FBFA18302F047D004F4DFB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		E36D541A2FF20D610069C098 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/gonzalezreal/swift-markdown-ui";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.0.0;
+			};
+		};
+		E38752042FEFC91500873EE1 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/argmaxinc/argmax-oss-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 0.9.4;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E36D541B2FF20D610069C098 /* MarkdownUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E36D541A2FF20D610069C098 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
+			productName = MarkdownUI;
+		};
+		E38752052FEFCB4600873EE1 /* WhisperKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E38752042FEFC91500873EE1 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */;
+			productName = WhisperKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+
+/* Begin XCVersionGroup section */
+		E3215A282FEECABF00016E7A /* MPMM.xcdatamodeld */ = {
+			isa = XCVersionGroup;
+			children = (
+				E3215A292FEECABF00016E7A /* MPMM.xcdatamodel */,
+			);
+			currentVersion = E3215A292FEECABF00016E7A /* MPMM.xcdatamodel */;
+			path = MPMM.xcdatamodeld;
+			sourceTree = "<group>";
+			versionGroupType = wrapper.xcdatamodel;
+		};
+/* End XCVersionGroup section */
+	};
+	rootObject = E35C55E82FEE8930006486F7 /* Project object */;
+}
