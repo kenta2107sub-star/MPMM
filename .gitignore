@@ -1,6 +1,19 @@
 # Claude Code 作業用ファイル（プロジェクト指示・進捗管理）
 CLAUDE.md
-progress.md
+
+# ローカル設定・秘密情報
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.mobileprovision
+
+# Codex一時レポート・任意評価結果
+test_report.md
+code_review_report.md
+flow_retrospective.md
+.codex/eval/results/
 
 # macOS
 .DS_Store
