@@ -19,6 +19,34 @@
 `progress.md` がなければ、プロジェクト直下の Markdown と実装コードを確認し、
 現在地を特定してから進める。
 
+## Codex Cloud taskの強制ゲート
+
+Codex Cloudで実行するtaskは、実作業やファイル変更の前に次を行う。
+
+1. `AGENTS.md`、`progress.md`、`.codex/cloud-setup.md`、
+   `.codex/cloud-task-template.md`を読む
+2. `progress.md`で現在フェーズを特定し、`.codex/flow.md`はそのフェーズに
+   必要なセクションだけを読む
+3. `.codex/cloud-task-template.md`の開始点検証を完了する
+
+必須ファイルが存在しない、または読めない場合は、ファイルを変更せず即時停止する。
+
+実装・修正taskでは、依頼文に期待する開始ブランチと40桁の開始コミットSHAを必須とする。
+どちらかが未指定、または実際のHEADが期待SHAと不一致の場合は、
+ファイルを変更せず即時停止する。期待ブランチのGit参照が存在する場合は
+その参照と期待SHAの一致も検証する。参照が存在しなくても、HEADと期待SHAが
+一致する場合は参照不在を記録して継続する。
+
+読取専用調査では開始SHAを省略できる。SHAを指定した場合は同じ規則で検証し、
+SHAを省略したうえで期待ブランチのGit参照も検証できない場合は即時停止する。
+
+Cloud taskの最終報告には、読み込んだ指示ファイル、開始SHA、Cloud内の作業ブランチ、
+実行コマンド、結果、未検証範囲を必ず記載する。CloudではPush、PR作成、外部API接続、
+本番操作、Cloud environmentの作成・設定変更を行わない。
+
+Cloud上のLinuxで行った構造確認や差分確認は、iOS製品のビルド、XCTest、
+録音・バックグラウンド処理・外部連携・実機確認の完了扱いにしない。
+
 ## MPMM固有の確認
 
 - 製品はiOS 17以降向けのSwiftUIアプリ。Xcodeプロジェクトは`Xcode/MPMM.xcodeproj`
@@ -178,3 +206,4 @@ README の作成・更新は `design-writer` に委譲し、
 | `.codex/capabilities.md` | スキルと Codex 機能の使い分け |
 | `.codex/quality-rules.md` | 品質・セキュリティルール |
 | `.codex/cloud-setup.md` | Codex Cloudの設定意図、実測結果、smoke task |
+| `.codex/cloud-task-template.md` | Cloud taskの開始点検証、禁止操作、最終報告形式 |

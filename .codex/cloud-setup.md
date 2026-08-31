@@ -15,6 +15,7 @@ Codex Cloud environmentへ自動適用される設定ファイルではない。
 | URL | `https://github.com/kenta2107sub-star/MPMM` |
 | 既定ブランチ | `main` |
 | 前提コミット | Codex運用文書を含むローカルコミット（Push後にハッシュを確定） |
+| Cloud内の作業ブランチ | 未確認。task実行後に記録 |
 
 Codex CloudはGitHub上のブランチまたはコミットをcheckoutする。
 ローカルコミットをPushするまでは、Cloud検証を開始しない。
@@ -61,6 +62,8 @@ test -f Xcode/MPMM.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.re
 test -f AGENTS.md
 test -f progress.md
 test -f .codex/cloud-setup.md
+test -f .codex/cloud-task-template.md
+test -f .codex/flow.md
 git status --short --branch
 ```
 
@@ -97,21 +100,39 @@ agent phaseの静的確認にも外部通信は不要。
 
 ## 9. 初回smoke task
 
-次のpromptを使用する。
+`.codex/cloud-task-template.md`を明示的に参照し、次のpromptを使用する。
+`<Push済みの40桁SHA>`はtask作成時に実値へ置き換える。
 
 ```text
-このタスクではファイルを変更しないでください。
-MPMMのCodex運用設定を読み、次を実行してください。
+`.codex/cloud-task-template.md`の強制ゲートと最終報告形式に従い、
+このリポジトリを変更せずMPMMのCloud静的確認だけを実行してください。
 
-1. swift --versionとpython3 --versionで実測ランタイムを表示する
-2. AGENTS.mdとprogress.mdを読み、現在地を1段落で要約する
-3. 全tracked Swiftファイルを1ファイルずつswiftc -parseで構文解析する
-4. .codexのJSON、TOML、Python hookを構文検証する
-5. git diff --check、git status --short --branch、git diff --exit-codeを実行する
+タスク種別: read-only
+期待する開始ブランチ: main
+期待する開始コミットSHA: <Push済みの40桁SHA>
+作業範囲: 指示読込、開始点、Cloudランタイム、Swift構文、Codex設定、Git差分の読取専用確認
+完了条件: 下記の全確認に成功し、Git差分がなく、指定された最終報告を返す
+
+1. AGENTS.md、progress.md、.codex/cloud-setup.md、.codex/cloud-task-template.mdを読む
+2. progress.mdの現在フェーズに必要な.codex/flow.mdのセクションだけを読む
+3. git rev-parse HEAD、git branch --show-current、期待する開始ブランチのlocal/origin参照を確認する
+   - HEADと期待SHAの一致は必須
+   - ブランチ参照が存在する場合は、その参照と期待SHAの一致も必須
+   - ブランチ参照が存在しない場合は、参照不在を記録して継続
+   - 必須文書不足・読取不能、HEAD不一致、開始点検証失敗では変更前にBLOCKEDとして停止
+4. swift --versionとpython3 --versionで実測ランタイムを表示する
+5. 全tracked Swiftファイルを1ファイルずつswiftc -parseで構文解析する
+6. .codexのJSON、TOML、Python hookを構文検証する
+7. git diff --check、git status --short --branch、git diff --exit-codeを実行する
+
+ファイル変更、依存導入、Push、PR作成、外部API、本番操作、
+Cloud environmentの作成・設定変更は禁止です。
+最終報告には、読み込んだ指示、開始SHA、Cloud内の作業ブランチ、
+実行コマンド、結果、未検証範囲を必ず含めてください。
 
 Xcode、iOS SDK、Simulatorがないため、iOSビルドやXCTestを
-実行できたとは報告しないでください。
-外部APIと本番サービスを呼び出さないでください。
+実行できたとは報告しないでください。録音、バックグラウンド処理、
+WhisperKit、Widget、Share Extension、Watch連携、Gemini連携、実機確認も未検証です。
 ```
 
 実行コマンド：
@@ -119,6 +140,10 @@ Xcode、iOS SDK、Simulatorがないため、iOSビルドやXCTestを
 ```bash
 swift --version
 python3 --version
+git rev-parse HEAD
+git branch --show-current
+git show-ref --verify --quiet refs/heads/main || true
+git show-ref --verify --quiet refs/remotes/origin/main || true
 
 while IFS= read -r -d '' file; do
   swiftc -parse "$file"
@@ -157,8 +182,9 @@ git diff --exit-code
 6. Maintenance script、環境変数、Secretsは空のままにする
 7. Agent internet accessをOffにする
 8. 設定保存後に画面を開き直し、保存内容を確認する
-9. Codex運用コミットを含む`main`から初回smoke taskを実行する
-10. 実測Swift、全検証結果、Git差分なしを確認する
+9. Push済みの開始コミットを含む`main`から、40桁SHAを指定した初回smoke taskを実行する
+10. `.codex/cloud-task-template.md`の開始点検証と最終報告形式に従うことを確認する
+11. 実測Swift、全検証結果、Git差分なし、未検証範囲を確認する
 
 ## 11. 未確認事項と切り分け
 
@@ -166,6 +192,8 @@ git diff --exit-code
 
 - Codex側のGitHubアクセス許可
 - environmentの保存状態
+- 期待する開始ブランチ・SHAとCloud checkoutの照合結果
+- Cloud内の作業ブランチ
 - Cloud taskでの実測Swift・Pythonバージョン
 - Cloud上での個別`swiftc -parse`結果
 - Cloud上のJSON/TOML/Python hook検証結果
@@ -184,4 +212,4 @@ git diff --exit-code
 - [Cloud environments](https://learn.chatgpt.com/docs/environments/cloud-environment)
 - [openai/codex-universal](https://github.com/openai/codex-universal)
 
-最終確認日：`2026-08-27`
+最終確認日：`2026-08-31`

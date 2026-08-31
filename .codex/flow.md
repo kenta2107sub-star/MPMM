@@ -265,7 +265,8 @@ Step 1：プロジェクトルートと管理対象の確認
   ├── AGENTS.md                 ← Git管理する
   ├── progress.md               ← Git管理する。秘密情報は書かない
   ├── .codex/                   ← Git管理する
-  │   └── cloud-setup.md        ← Cloud設定意図と実測結果。秘密値は書かない
+  │   ├── cloud-setup.md        ← Cloud設定意図と実測結果。秘密値は書かない
+  │   └── cloud-task-template.md ← Cloud taskの開始点検証と報告形式
   ├── .gitignore
   ├── design/                   ← Phase 2以降の設計書
   ├── src/ または app/          ← 実装コード
@@ -280,7 +281,7 @@ Step 2：Git管理対象と秘密情報の確認
 
   - `AGENTS.md`、`progress.md`、`.codex/` が .gitignore 対象外であることを確認する
   - `.env`、秘密鍵、認証情報、一時レポート、`.codex/eval/results/` が除外対象であることを確認する
-  - `.codex/cloud-setup.md`がGit管理され、秘密値を含まないことを確認する
+  - `.codex/cloud-setup.md`と`.codex/cloud-task-template.md`がGit管理され、秘密値を含まないことを確認する
   - APIキー、パスワード、アクセストークンをファイルや progress.md に書かない
 
 Step 3：ローカルGitの初期化
@@ -332,12 +333,23 @@ Step 6：選択した実行環境の接続確認
   - Phase 2で技術スタックが確定するまではAutomatic setupを基本とし、
     秘密情報、仮の環境変数、根拠のないランタイム固定を追加しない
   - Agent internet accessは原則Offとする
-  - Push済みコミットを開始点に、ファイル変更と外部接続を禁止した最小taskを実行する
-  - task内でAGENTS.md、progress.md、.codex/cloud-setup.mdを読めること、
-    利用可能なランタイムの実測値、`git status --short --branch`、`git diff --exit-code`を確認する
+  - Push済みコミットを開始点に、`.codex/cloud-task-template.md`を明示参照した
+    ファイル変更と外部接続を禁止する最小taskを実行する
+  - task開始前にAGENTS.md、progress.md、.codex/cloud-setup.md、
+    `.codex/cloud-task-template.md`を読み、現在フェーズに必要なflow.mdだけを読むことを確認する
+  - implementation / fixでは、期待する開始ブランチと40桁SHAを依頼文に記載する。
+    HEAD不一致、必須文書不足・読取不能、または開始点検証の失敗時は変更前に停止する
+  - read-onlyでSHAを省略する場合は、期待ブランチのGit参照とHEADの一致を確認する。
+    SHAを指定する場合は、ブランチ参照が不在でもHEADが期待SHAと一致すれば、
+    参照不在を記録して継続する
+  - task内で利用可能なランタイムの実測値、`git status --short --branch`、
+    `git diff --exit-code`を確認する
   - Cloud内部のブランチ名が選択した開始ブランチ名と異なる場合は、両方をprogress.mdへ記録する
+  - taskの最終報告へ、指示読込証拠、開始SHA、Cloud内の作業ブランチ、コマンド、結果、
+    未検証範囲を含める。Push、PR、外部API、本番操作、environment変更は禁止する
   - 結果を`.codex/cloud-setup.md`とprogress.mdへ記録する。
-    この時点は「Cloud接続確認済み」であり、プロジェクトの標準テスト成功までは「Cloud検証済み」にしない
+    Cloud上の構造確認・差分確認は、プロジェクトの標準テスト、実機・実環境・外部連携確認の
+    完了扱いにしない
 
   ローカル Scheduled taskを選んだ場合：
   - `codex/phase0-scheduled-smoke` ブランチの専用worktreeを作成する

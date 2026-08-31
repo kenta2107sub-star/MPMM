@@ -15,7 +15,7 @@ Codex運用導入日：`2026-08-27`
 
 ```
 既存プロジェクト移行・現状確認中
-最終更新：2026-08-27
+最終更新：2026-08-31
 ```
 
 実装、設計書、テストレポート、コードレビューレポートは既存。
@@ -32,6 +32,7 @@ Codex運用導入日：`2026-08-27`
 | origin URL | `https://github.com/kenta2107sub-star/MPMM` |
 | 既定ブランチ | `main`（`origin/main`を追跡） |
 | Codex Cloud手順 | `.codex/cloud-setup.md`作成済み |
+| Cloud指示読込ゲート | ローカル導入・検証済み。Cloud taskでは未実測 |
 | Codex Cloud GitHubアクセス | 未接続・未確認（Git remote接続とは別） |
 | Codex Cloud environment | 未作成 |
 | Cloud setup方式 | Manual（静的確認専用） |
@@ -42,9 +43,14 @@ Codex運用導入日：`2026-08-27`
 | 夜間実行方式 | 未決定 |
 | `codex/*` Pushの継続許可 | 未回答 |
 | PR作成の継続許可 | 未回答 |
+| 今回のmain Push | 未許可・未実行 |
 | ローカルworktree | 未設定 |
 
-Cloud状態：`セットアップ手順作成済み（接続・実行未確認）`
+Cloud状態：`強制ゲートとセットアップ手順をローカル整備済み（接続・実行未確認）`
+
+Cloud task用の必須文書読込、開始ブランチ・40桁SHAの照合、
+変更前の停止条件、禁止操作、最終報告形式をローカル文書へ反映した。
+GitHubアクセス、environment、Cloudランタイム、smoke taskは実測していない。
 
 ---
 
@@ -98,6 +104,8 @@ READMEドリフト検出：`有効`
 | 2026-08-27 | 既存`.claude/`を保持し、Codex運用文書を追加する |
 | 2026-08-27 | Codex CloudはLinux上の静的確認専用とし、iOSビルド・XCTest・実機検証はローカルMacで行う |
 | 2026-08-27 | mainへのPushはユーザーの明示承認後に行う |
+| 2026-08-31 | Cloud強制ゲートを追加し、既存フェーズとCloud未接続・未検証の状態を維持する |
+| 2026-08-31 | 今回はローカルコミットまでとし、mainへのPush、PR、environment操作、Cloud taskは行わない |
 
 ---
 
