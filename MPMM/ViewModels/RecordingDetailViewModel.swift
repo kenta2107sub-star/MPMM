@@ -16,8 +16,19 @@ class RecordingDetailViewModel: ObservableObject {
 
     let playerService = AudioPlayerService()
     private var cancellables = Set<AnyCancellable>()
+    private let transcribeOnDevice: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
+    private let autoSummarize: @MainActor (NSManagedObjectContext) async -> Void
 
-    init() {
+    init(
+        transcribeOnDevice: @escaping @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
+            try await TranscriptionService.shared.transcribe(recordingId: $0, context: $1)
+        },
+        autoSummarize: @escaping @MainActor (NSManagedObjectContext) async -> Void = {
+            await AutoSummarizeService.summarizePendingTranscriptions(context: $0)
+        }
+    ) {
+        self.transcribeOnDevice = transcribeOnDevice
+        self.autoSummarize = autoSummarize
         playerService.$currentTime
             .receive(on: DispatchQueue.main)
             .sink { [weak self] time in
@@ -84,7 +95,7 @@ class RecordingDetailViewModel: ObservableObject {
         do {
             switch method {
             case .onDevice:
-                try await TranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
+                try await transcribeOnDevice(recordingId, context)
             case .cloud:
                 try await CloudTranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
             }
@@ -102,6 +113,10 @@ class RecordingDetailViewModel: ObservableObject {
             transcriptionError = .processingFailed
         }
         isTranscribing = false
+        // FR-04 手順8：全文を表示してから要約を続ける。クラウド方式はCloudTranscriptionServiceが結果の保存後に呼ぶ。
+        if method == .onDevice, transcriptionError == nil {
+            await autoSummarize(context)
+        }
     }
 
     // MARK: - 要約（FR-05）

@@ -961,7 +961,7 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
 
 ### 2-6-1. AutoSummarizeService.swift（FR-18）
 
-`Services/AutoSummarizeService.swift` に定義する。アプリ起動時・前面に戻ったとき・前面でクラウド文字起こし（FR-17）が終わったときに呼ばれ、まだ要約されていない録音を1件ずつ要約する。RecordingRecoveryService（FR-15）とは目的が異なる（FR-15は状態を戻すだけ・本サービスは実際にFR-05を実行する）ため、別ファイルとして分離する。
+`Services/AutoSummarizeService.swift` に定義する。アプリ起動時・前面に戻ったとき・前面でクラウド文字起こし（FR-17）が終わったとき・詳細画面からのオンデバイス文字起こし（FR-04）が終わったときに呼ばれ、まだ要約されていない録音を1件ずつ要約する。RecordingRecoveryService（FR-15）とは目的が異なる（FR-15は状態を戻すだけ・本サービスは実際にFR-05を実行する）ため、別ファイルとして分離する。
 
 - 前面にある間だけ始める。ロック中や他のアプリの使用中に始めると途中でプロセスが止まって失敗し得るうえ、ロック中はKeychainのAPIキーを読めない
 - `CloudTranscriptionService.handleSuccess` も本サービスを呼ぶ。`SummarizationService` を直接呼ぶと、同じ録音の二重の要約と並列実行が起こり得る
@@ -973,7 +973,8 @@ import UIKit
 // MARK: - 文字起こし完了後の自動要約（FR-18）
 //
 // "transcribed" かつ未要約の録音を、アプリが前面にある間に1件ずつ要約する。
-// 起動時・アプリが前面に戻ったとき・前面でクラウド文字起こしが終わったときに呼ばれる。
+// 起動時・アプリが前面に戻ったとき・前面でクラウド文字起こしが終わったとき・
+// 詳細画面からのオンデバイス文字起こしが終わったときに呼ばれる。
 // 前面にない間は始めない。途中でプロセスが止まって失敗し得るうえ、ロック中はAPIキーも読めない。
 
 @MainActor
@@ -1556,8 +1557,19 @@ class RecordingDetailViewModel: ObservableObject {
 
     let playerService = AudioPlayerService()
     private var cancellables = Set<AnyCancellable>()
+    private let transcribeOnDevice: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
+    private let autoSummarize: @MainActor (NSManagedObjectContext) async -> Void
 
-    init() {
+    init(
+        transcribeOnDevice: @escaping @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
+            try await TranscriptionService.shared.transcribe(recordingId: $0, context: $1)
+        },
+        autoSummarize: @escaping @MainActor (NSManagedObjectContext) async -> Void = {
+            await AutoSummarizeService.summarizePendingTranscriptions(context: $0)
+        }
+    ) {
+        self.transcribeOnDevice = transcribeOnDevice
+        self.autoSummarize = autoSummarize
         playerService.$currentTime
             .receive(on: DispatchQueue.main)
             .sink { [weak self] time in
@@ -1625,7 +1637,7 @@ class RecordingDetailViewModel: ObservableObject {
         do {
             switch method {
             case .onDevice:
-                try await TranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
+                try await transcribeOnDevice(recordingId, context)
             case .cloud:
                 try await CloudTranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
             }
@@ -1641,6 +1653,10 @@ class RecordingDetailViewModel: ObservableObject {
             transcriptionError = .processingFailed
         }
         isTranscribing = false
+        // FR-04 手順8：全文を表示してから要約を続ける。クラウド方式はCloudTranscriptionServiceが結果の保存後に呼ぶ。
+        if method == .onDevice, transcriptionError == nil {
+            await autoSummarize(context)
+        }
     }
 
     // MARK: - 要約（FR-05）

@@ -263,7 +263,7 @@ FR-02 エラー②：着信などによる録音の中断
    - `isEdited`: `false`
 7. Recordingの `status` を `"transcribed"` に更新する
 8. 設定値 `autoSummarize`（UserDefaults）を確認する
-   - `true` → FR-05（要約）を呼び出す（非同期）
+   - `true` → FR-05（要約）を呼び出す（非同期）。SCR-02から実行した場合はFR-18の処理を通して呼び出すため、アプリが前面にない間は始めず、戻ったときに実行する
    - `false` → SCR-02 の「文字起こし」タブを表示する（FR-07参照）
 
 #### 表示（正常系）
@@ -1056,6 +1056,7 @@ FR-02の自動文字起こし・要約は録音停止後に画面遷移とは独
 - アプリ起動時（`@main App` の `task { }` 内、FR-15の後に実行する）
 - アプリが前面に戻ったとき（`UIApplication.didBecomeActiveNotification`）
 - 前面にある間にクラウド文字起こしが終わったとき（FR-17ステップ12）
+- SCR-02から実行したオンデバイス文字起こしが終わったとき（FR-04ステップ8）
 
 #### 背景
 当初はFR-17完了直後、アプリの状態に関わらず常にFR-05（要約）を連鎖実行しない設計だった。しかし要約リクエスト（`SummarizationService.callGemini`）は `URLSession.shared.data(for:)` という通常のリクエストであり、FR-17のようなbackground URLSessionではない。FR-17の完了処理がbackground URLSessionの転送完了イベント内（`urlSession(_:task:didCompleteWithError:)`）で実行されている場合、アプリプロセスが再起動直後・または短時間しか生存できない状態のことがあり、この状態で要約リクエストを連鎖実行すると、要約の実行中にアプリプロセスが終了して要約だけ失敗する不具合が実機テストで確認された（2026-07-18）。

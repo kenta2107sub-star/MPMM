@@ -835,6 +835,32 @@ final class RecordingRecoveryServiceTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testDetailOnDeviceTranscription_continuesToAutoSummary() async throws {
+        // FR-04 手順8：成功したときだけ要約へ続き、その時点で「文字起こし中」の表示は終わっている。
+        var shouldFail = false
+        var transcribingWhenSummarized: [Bool] = []
+        weak var shown: RecordingDetailViewModel?
+        let viewModel = RecordingDetailViewModel(
+            transcribeOnDevice: { _, _ in
+                XCTAssertEqual(shown?.isTranscribing, true)
+                if shouldFail { throw TranscriptionServiceError.modelNotReady }
+            },
+            autoSummarize: { _ in transcribingWhenSummarized.append(shown?.isTranscribing ?? true) }
+        )
+        shown = viewModel
+
+        await viewModel.startTranscription(method: .onDevice, recordingId: UUID(), context: context)
+        XCTAssertEqual(transcribingWhenSummarized, [false])
+        XCTAssertNil(viewModel.transcriptionError)
+
+        shouldFail = true
+        await viewModel.startTranscription(method: .onDevice, recordingId: UUID(), context: context)
+        XCTAssertEqual(transcribingWhenSummarized, [false])
+        XCTAssertEqual(viewModel.transcriptionError, .processingFailed)
+        XCTAssertFalse(viewModel.isTranscribing)
+    }
+
     private func enableAutoSummarize() {
         let key = "autoSummarize"
         let original = UserDefaults.standard.object(forKey: key)
