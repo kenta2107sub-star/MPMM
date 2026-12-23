@@ -3,14 +3,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 class ShareViewController: UIViewController {
+    private var temporaryFolder: URL?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         loadSharedAudio { [weak self] fileURL in
             guard let self else { return }
             let hostingController = UIHostingController(rootView: ShareExtensionView(
                 fileURL: fileURL,
-                onAdd: { self.handleAdd(fileURL: fileURL) },
-                onCancel: { self.extensionContext?.completeRequest(returningItems: nil) }
+                onAdd: { [weak self] in self?.handleAdd(fileURL: fileURL) },
+                onCancel: { [weak self] in self?.finish() }
             ))
             self.addChild(hostingController)
             hostingController.view.frame = self.view.bounds
@@ -36,10 +38,24 @@ class ShareViewController: UIViewController {
                 DispatchQueue.main.async { completion(nil) }
                 return
             }
-            let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
-            try? FileManager.default.removeItem(at: tempURL)
-            try? FileManager.default.copyItem(at: url, to: tempURL)
-            DispatchQueue.main.async { completion(tempURL) }
+            let manager = FileManager.default
+            let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            do {
+                // FR-21：共有元が同名でも、別の共有操作が保持しているコピーに触れない。
+                try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+                guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw CocoaError(.fileReadUnsupportedScheme)
+                }
+                let tempURL = folder.appendingPathComponent(url.lastPathComponent)
+                try manager.copyItem(at: url, to: tempURL)
+                DispatchQueue.main.async {
+                    self.temporaryFolder = folder
+                    completion(tempURL)
+                }
+            } catch {
+                try? manager.removeItem(at: folder)
+                DispatchQueue.main.async { completion(nil) }
+            }
         }
     }
 
@@ -49,13 +65,26 @@ class ShareViewController: UIViewController {
             let fileURL,
             let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PendingImportService.appGroupIdentifier)
         else {
-            extensionContext?.completeRequest(returningItems: nil)
+            finish(error: CocoaError(.fileNoSuchFile))
             return
         }
-        let pendingDir = containerURL.appendingPathComponent("PendingImports", isDirectory: true)
-        try? FileManager.default.createDirectory(at: pendingDir, withIntermediateDirectories: true)
-        let destinationURL = pendingDir.appendingPathComponent("\(UUID().uuidString).m4a")
-        try? FileManager.default.copyItem(at: fileURL, to: destinationURL)
-        extensionContext?.completeRequest(returningItems: nil)
+        do {
+            try PendingImportService.enqueue(fileURL, in: containerURL)
+            finish()
+        } catch {
+            finish(error: error)
+        }
+    }
+
+    private func finish(error: Error? = nil) {
+        if let temporaryFolder {
+            try? FileManager.default.removeItem(at: temporaryFolder)
+            self.temporaryFolder = nil
+        }
+        if let error {
+            extensionContext?.cancelRequest(withError: error)
+        } else {
+            extensionContext?.completeRequest(returningItems: nil)
+        }
     }
 }

@@ -461,7 +461,7 @@ iOSアプリのため `.env` ファイルは使用しない。シークレット
 | 項目 | 値 |
 |---|---|
 | エンドポイント | `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent` |
-| 認証方式 | URLクエリパラメータ `?key={GeminiAPIKey}` |
+| 認証方式 | HTTPヘッダー `x-goog-api-key` |
 | HTTPメソッド | POST |
 | Content-Type | `application/json` |
 | リクエストボディ | `{"contents": [{"parts": [{"text": "プロンプト"}]}]}` |

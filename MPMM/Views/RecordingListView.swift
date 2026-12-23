@@ -16,6 +16,7 @@ struct RecordingListView: View {
     @State private var showSettings = false
     @State private var deleteTarget: Recording?
     @State private var showDeleteAlert = false
+    @State private var showDeleteError = false
 
     var body: some View {
         NavigationStack {
@@ -59,6 +60,11 @@ struct RecordingListView: View {
                 Button("キャンセル", role: .cancel) {}
             } message: { _ in
                 Text("音声ファイル・文字起こし・要約がすべて削除されます。この操作は元に戻せません。")
+            }
+            .alert("録音を削除できませんでした", isPresented: $showDeleteError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("もう一度お試しください。")
             }
             .onReceive(NotificationCenter.default.publisher(for: .mpmmStartRecording)) { _ in
                 showRecordingView = true
@@ -142,15 +148,12 @@ struct RecordingListView: View {
     // MARK: - 削除（FR-12）
 
     private func delete(_ recording: Recording) {
-        if let filePath = recording.filePath {
-            try? FileManager.default.removeItem(atPath: filePath)
+        do {
+            try recording.deleteWithAssociatedData(in: viewContext)
+        } catch {
+            showDeleteError = true
         }
-        if let id = recording.id {
-            if let t = Transcription.fetch(for: id, context: viewContext) { viewContext.delete(t) }
-            if let s = Summary.fetch(for: id, context: viewContext) { viewContext.delete(s) }
-        }
-        viewContext.delete(recording)
-        try? viewContext.save()
+        deleteTarget = nil
     }
 }
 
@@ -200,7 +203,7 @@ struct StatusBadge: View {
                     isActive ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : .default,
                     value: pulse
                 )
-                .onAppear { if isActive { pulse = true } }
+                .onChange(of: isActive, initial: true) { _, active in pulse = active }
             Text(status.label)
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(0.3)

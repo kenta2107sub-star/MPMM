@@ -7,14 +7,17 @@ enum KeychainError: Error {
 
 class KeychainService {
     static func save(key: String, value: String) throws {
-        let data = Data(value.utf8)
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrAccount: key,
-            kSecValueData: data
+            kSecAttrAccount: key
         ]
-        SecItemDelete(query as CFDictionary)
-        let status = SecItemAdd(query as CFDictionary, nil)
+        let data = Data(value.utf8)
+        var item = query
+        item[kSecValueData] = data
+        var status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+        }
         guard status == errSecSuccess else {
             throw KeychainError.saveFailed(status)
         }

@@ -2,19 +2,15 @@ import SwiftUI
 
 // FR-17：background URLSessionがアプリ終了後に転送を完了した場合、iOSはこのAppDelegateを介してアプリを起動する
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    @MainActor
     func application(
         _ application: UIApplication,
         handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
-        Task { @MainActor in
-            // アプリが完全終了した状態でこの経路から再起動された場合、SwiftUIの.taskが
-            // 実行される保証がなく、reattachSession()未実行のままdidCompleteWithErrorが
-            // 発火するとpendingTasksが空でレスポンスが握りつぶされる（課金だけ発生する）。
-            // ここで確実に復元してからcompletionHandlerを受け取る
-            CloudTranscriptionService.shared.reattachSession()
-            CloudTranscriptionService.shared.backgroundCompletionHandler = completionHandler
-        }
+        // FR-17：イベント配信の再開前にハンドラを登録する。再接続はSwiftUIの描画に依存しない。
+        CloudTranscriptionService.shared.backgroundCompletionHandler = completionHandler
+        CloudTranscriptionService.shared.reattachSession()
     }
 }
 
@@ -27,6 +23,8 @@ struct MPMMApp: App {
 
     init() {
         MPMMTheme.applyGlobalAppearance()
+        // FR-12：新しい録音を受け付ける前に、前回中断された削除を再開する。
+        PendingRecordingDeletions().recover(in: persistenceController.viewContext)
         RecordingSyncService.shared.activateSession()  // Apple Watchからのファイル転送受信を有効化（FR-20）
     }
 
@@ -38,9 +36,13 @@ struct MPMMApp: App {
                 .preferredColorScheme(.dark)
                 .tint(MPMMTheme.accent)
                 .task {
+                    // FR-19：前回の録音中にアプリが終了していた場合、残ったLive Activityを片付ける
+                    await RecordingViewModel.endOrphanedLiveActivities()
                     // FR-17：backgroundセッションを再接続し、進行中の転送イベントを受け取れるようにする
-                    CloudTranscriptionService.shared.reattachSession()
-                    await RecordingRecoveryService.recoverStuckStatuses(context: persistenceController.viewContext)
+                    let uploadingIds = await CloudTranscriptionService.shared.activeRecordingIds()
+                    await RecordingRecoveryService.recoverStuckStatuses(
+                        context: persistenceController.viewContext, uploadingRecordingIds: uploadingIds
+                    )
                     // コードレビュー🟡4対応：転送完了イベントが届かず残り続けたPendingUploadsの孤立ファイルを掃除する
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む

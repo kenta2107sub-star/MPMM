@@ -12,20 +12,32 @@ enum CloudTranscriptionError: Error {
     case apiKeyMissing
     case fileNotFound(String)
     case fileTooLargeForInline  // 100MB超（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
+    case requestPreparationFailed
+
+    // Recording.lastErrorDetailに保存する文言
+    var detail: String {
+        switch self {
+        case .apiKeyMissing: return "Gemini APIキーが未設定です。設定画面で入力してください。"
+        case .fileNotFound: return "音声ファイルが見つかりません。"
+        case .fileTooLargeForInline: return "音声ファイルのサイズが上限を超えています。"
+        case .requestPreparationFailed: return "リクエストの作成に失敗しました。"
+        }
+    }
 }
 
 @MainActor
 final class CloudTranscriptionService: NSObject, ObservableObject {
     static let shared = CloudTranscriptionService()
 
-    private let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-    private let inlineSizeLimit = 100_000_000  // 100MB（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
+    private let endpoint = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")!
+    nonisolated private static let inlineSizeLimit = 100_000_000  // 100MB（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(withIdentifier: "com.hoshikenta.MPMM.cloudTranscription")
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        // FR-17：応答データ・結果保存・イベント配信完了を同じ直列キューで処理する。
+        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }()
 
     // taskIdentifier ごとに録音IDとレスポンスデータを紐付ける（デリゲートコールバックはtaskIdentifier単位のため）
@@ -64,6 +76,13 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         }
     }
 
+    /// OSが送信を続けている録音のID。起動時の復旧（FR-15）で「中断された処理」と区別するために使う
+    func activeRecordingIds() async -> Set<UUID> {
+        reattachSession()
+        let tasks = await session.allTasks
+        return Set(tasks.compactMap { pendingTasks[$0.taskIdentifier] })
+    }
+
     private func persistPendingTasks() {
         let dict = Dictionary(uniqueKeysWithValues: pendingTasks.map { (String($0.key), $0.value.uuidString) })
         UserDefaults.standard.set(dict, forKey: Self.pendingTasksDefaultsKey)
@@ -87,66 +106,50 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // 転送完了イベントが何らかの理由で二度と届かなかった場合、PendingUploads内の
     // 一時ファイルが削除されずに残り続ける可能性がある（pendingFileURLsはプロセスをまたいで
     // 永続化されないため、プロセス再起動をまたいだタスクの完了時は精密な削除ができない）。
-    // 1時間以上前に作成されたファイルは正常なフローでは既に削除済みのはずのため、
-    // 安全に孤立ファイルとみなして削除する（FR-16の推定時間は1〜2分程度であり、1時間は十分安全側）
+    // FR-17：iOSはタスク作成時に本文をOS管理領域へコピーする。
+    // ここでは1時間を過ぎたアプリ側の送信用ファイルだけを回収する。
     static func cleanupOrphanedPendingUploads() {
         let dir = pendingUploadsDirectory()
+        let keys: Set<URLResourceKey> = [.creationDateKey, .isRegularFileKey, .isSymbolicLinkKey]
         guard let files = try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: [.creationDateKey]
+            at: dir, includingPropertiesForKeys: Array(keys)
         ) else { return }
         let cutoff = Date().addingTimeInterval(-3600)
         for file in files {
-            guard let created = try? file.resourceValues(forKeys: [.creationDateKey]).creationDate,
-                  created < cutoff else { continue }
+            guard UUID(uuidString: file.lastPathComponent) != nil,
+                  let values = try? file.resourceValues(forKeys: keys),
+                  values.isRegularFile == true, values.isSymbolicLink == false,
+                  let created = values.creationDate, created < cutoff else { continue }
             try? FileManager.default.removeItem(at: file)
         }
     }
 
     // MARK: - クラウド文字起こし開始（FR-17）
+    static var hasAPIKey: Bool {
+        KeychainService.load(key: "GeminiAPIKey")?.isEmpty == false
+    }
+
     func transcribe(recordingId: UUID, context: NSManagedObjectContext) async throws {
         guard let apiKey = KeychainService.load(key: "GeminiAPIKey"), !apiKey.isEmpty else {
             throw CloudTranscriptionError.apiKeyMissing
         }
-        guard let recording = await Self.fetchRecording(recordingId, context: context) else { return }
-        let filePath = recording.filePath ?? ""
-        guard let audioData = FileManager.default.contents(atPath: filePath) else {
-            await updateStatus(.error, detail: "音声ファイルが見つかりません。", recordingId: recordingId, context: context)
-            throw CloudTranscriptionError.fileNotFound(filePath)
-        }
-        guard audioData.count <= inlineSizeLimit else {
-            await updateStatus(.error, detail: "音声ファイルのサイズが上限を超えています。", recordingId: recordingId, context: context)
-            throw CloudTranscriptionError.fileTooLargeForInline
-        }
 
-        await updateStatus(.transcribing, recordingId: recordingId, context: context)
-
-        let base64Audio = audioData.base64EncodedString()
-        let body: [String: Any] = [
-            "contents": [[
-                "parts": [
-                    ["text": "この音声を一字一句正確に日本語で文字起こししてください。話者の発言以外の説明・注釈は含めないでください。"],
-                    ["inline_data": ["mime_type": "audio/mp4", "data": base64Audio]]
-                ]
-            ]],
-            // thinkingBudget: 0 でthinkingを無効化する。文字起こしは推論不要なタスクであり、
-            // 実測でthinking有効時は無効時の約1.7倍のトークンを消費することを確認済み
-            "generationConfig": [
-                "thinkingConfig": ["thinkingBudget": 0]
-            ]
-        ]
-        guard let url = URL(string: "\(endpoint)?key=\(apiKey)"),
-              let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
-            await updateStatus(.error, detail: "リクエストの作成に失敗しました。", recordingId: recordingId, context: context)
-            throw URLError(.badURL)
+        // NF-06：送信をOSに引き渡すまでの準備中に、画面ロック等で中断されないようにする。
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "MPMM.cloudUploadPreparation") {
+            UIApplication.shared.endBackgroundTask(bgTask)
         }
+        defer { UIApplication.shared.endBackgroundTask(bgTask) }
 
         // background URLSessionはHTTP bodyを直接持てないため、一時ファイルに書き出してuploadTask(with:fromFile:)を使う
         // tmpディレクトリではなく永続領域（PendingUploads）に置く（バックグラウンド中の消去を避けるため）
-        let fileURL = Self.pendingUploadsDirectory().appendingPathComponent(UUID().uuidString)
-        try httpBody.write(to: fileURL)
+        guard let fileURL = try await prepareUpload(
+            recordingId: recordingId, context: context, directory: Self.pendingUploadsDirectory()
+        ) else { return }
 
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let task = session.uploadTask(with: request, fromFile: fileURL)
@@ -155,6 +158,68 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         pendingFileURLs[task.taskIdentifier] = fileURL
         persistPendingTasks()
         task.resume()
+    }
+
+    // 送信用ファイルを作る。録音が存在しない場合と、準備中に削除された場合はnilを返す（FR-12）。
+    // 途中で失敗した場合は必ずstatusを"error"にし、「文字起こし中」のまま残さない。
+    func prepareUpload(recordingId: UUID, context: NSManagedObjectContext, directory: URL) async throws -> URL? {
+        guard let recording = await Self.fetchRecording(recordingId, context: context) else { return nil }
+        let audioPath = recording.audioFilePath ?? ""
+        let fileURL = directory.appendingPathComponent(UUID().uuidString)
+        updateStatus(.transcribing, recordingId: recordingId, context: context)
+
+        do {
+            // 長い録音では読み込みとbase64変換に数秒かかるため、メインスレッドの外で行う。
+            try await Task.detached(priority: .userInitiated) {
+                try Self.writeRequestBody(audioPath: audioPath, to: fileURL)
+            }.value
+        } catch {
+            let failure = error as? CloudTranscriptionError ?? .requestPreparationFailed
+            updateStatus(.error, detail: failure.detail, recordingId: recordingId, context: context)
+            throw failure
+        }
+
+        guard await Self.fetchRecording(recordingId, context: context) != nil else {
+            try? FileManager.default.removeItem(at: fileURL)
+            return nil
+        }
+        return fileURL
+    }
+
+    nonisolated private static func writeRequestBody(audioPath: String, to fileURL: URL) throws {
+        guard let audioData = FileManager.default.contents(atPath: audioPath) else {
+            throw CloudTranscriptionError.fileNotFound(audioPath)
+        }
+        guard audioData.count <= inlineSizeLimit else {
+            throw CloudTranscriptionError.fileTooLargeForInline
+        }
+        let body: [String: Any] = [
+            "contents": [[
+                "parts": [
+                    ["text": "この音声を一字一句正確に日本語で文字起こししてください。話者の発言以外の説明・注釈は含めないでください。"],
+                    ["inline_data": ["mime_type": mimeType(of: audioData), "data": audioData.base64EncodedString()]]
+                ]
+            ]],
+            // thinkingBudget: 0 でthinkingを無効化する。文字起こしは推論不要なタスクであり、
+            // 実測でthinking有効時は無効時の約1.7倍のトークンを消費することを確認済み
+            "generationConfig": [
+                "thinkingConfig": ["thinkingBudget": 0]
+            ]
+        ]
+        try JSONSerialization.data(withJSONObject: body).write(to: fileURL, options: .atomic)
+    }
+
+    // FR-21：共有で取り込んだ音声は中身がWAV等でも拡張子が.m4aになるため、先頭バイトで形式を判定する。
+    nonisolated static func mimeType(of audio: Data) -> String {
+        let head = [UInt8](audio.prefix(4))
+        if head.starts(with: Array("RIFF".utf8)) { return "audio/wav" }
+        if head.starts(with: Array("FORM".utf8)) { return "audio/aiff" }
+        if head.starts(with: Array("ID3".utf8)) { return "audio/mp3" }
+        if head.count >= 2, head[0] == 0xFF, head[1] & 0xE0 == 0xE0 {
+            // 同期ワードに続くlayerが0ならADTS形式のAAC、それ以外はMP3。
+            return head[1] & 0x06 == 0 ? "audio/aac" : "audio/mp3"
+        }
+        return "audio/mp4"
     }
 
     private static func fetchRecording(_ recordingId: UUID, context: NSManagedObjectContext) async -> Recording? {
@@ -168,12 +233,16 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
 
     // detailを指定した場合はRecording.lastErrorDetailに保存する（コードレビュー🟡1対応）。
     // 指定しない場合（既定値nil）はエラー以外の状態への遷移とみなし、前回のエラー詳細をクリアする
-    private func updateStatus(_ status: RecordingStatus, detail: String? = nil, recordingId: UUID, context: NSManagedObjectContext) async {
-        await context.perform {
+    private func updateStatus(_ status: RecordingStatus, detail: String? = nil, recordingId: UUID, context: NSManagedObjectContext) {
+        context.performAndWait {
             guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return }
             recording.status = status.rawValue
             recording.lastErrorDetail = detail
-            try? context.save()
+            do {
+                try context.save()
+            } catch {
+                print("[FR-17] Failed to save transcription status")
+            }
         }
     }
 
@@ -190,13 +259,13 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // バックグラウンド起動された処理中（.background/.inactive）の場合は連鎖せず、次回起動時のFR-18に委ねる。
     // 理由：background URLSessionの転送完了イベントはアプリプロセスが再起動直後・短時間しか
     // 生存できない状態のことがあり、そこから複数回のGemini呼び出しを伴う要約を連鎖させるのはリスクが高い
-    private func handleSuccess(recordingId: UUID, text: String) async {
+    private func handleSuccess(recordingId: UUID, text: String) {
         // 単一のcontextしか使わないアプリのため、シングルトンのcontextプロパティで
         // 呼び出し間を跨いで受け渡すのではなく、都度PersistenceController.sharedを直接参照する
         // （コードレビュー🟡2対応：複数コンテキストが同時に走った場合の設計上の罠を解消）
         let context = PersistenceController.shared.viewContext
-        await context.perform {
-            guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return }
+        let saved = context.performAndWait {
+            guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return false }
             if let existing = Transcription.fetch(for: recordingId, context: context) {
                 existing.text = text
                 existing.isEdited = false
@@ -211,18 +280,26 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
-            try? context.save()
+            do {
+                try context.save()
+                return true
+            } catch {
+                print("[FR-17] Failed to save transcription result")
+                return false
+            }
         }
 
-        guard UIApplication.shared.applicationState == .active else { return }
+        guard saved, UIApplication.shared.applicationState == .active else { return }
         let autoSummarize = UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
         guard autoSummarize else { return }
-        try? await SummarizationService.shared.summarize(recordingId: recordingId, context: context)
+        Task {
+            try? await SummarizationService.shared.summarize(recordingId: recordingId, context: context)
+        }
     }
 
-    private func handleFailure(recordingId: UUID, detail: String) async {
+    private func handleFailure(recordingId: UUID, detail: String) {
         let context = PersistenceController.shared.viewContext
-        await updateStatus(.error, detail: detail, recordingId: recordingId, context: context)
+        updateStatus(.error, detail: detail, recordingId: recordingId, context: context)
     }
 }
 
@@ -230,13 +307,13 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
 
 extension CloudTranscriptionService: URLSessionDataDelegate {
     nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        Task { @MainActor in
+        MainActor.assumeIsolated {
             receivedData[dataTask.taskIdentifier, default: Data()].append(data)
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        Task { @MainActor in
+        MainActor.assumeIsolated {
             let taskId = task.taskIdentifier
             guard let recordingId = pendingTasks[taskId] else { return }
             defer {
@@ -250,40 +327,42 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
             }
 
             let statusCode = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-            if let error {
-                print("[Gemini Audio Error]: \(error.localizedDescription)")
-                await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしに失敗しました。もう一度試してください。")
+            if error != nil {
+                print("[Gemini Audio Error]: statusCode=\(statusCode)")
+                handleFailure(recordingId: recordingId, detail: "クラウド文字起こしに失敗しました。もう一度試してください。")
                 return
             }
             guard statusCode == 200, let data = receivedData[taskId] else {
                 print("[Gemini Audio Error]: statusCode=\(statusCode)")
-                await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしに失敗しました（エラーコード: \(statusCode)）。もう一度試してください。")
+                handleFailure(recordingId: recordingId, detail: "クラウド文字起こしに失敗しました（エラーコード: \(statusCode)）。もう一度試してください。")
                 return
             }
             do {
                 let decoded = try JSONDecoder().decode(GeminiResponse.self, from: data)
-                guard let text = decoded.candidates.first?.content.parts.first?.text else {
-                    await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
-                    return
-                }
+                // FR-10：結果が空でも課金されるため、使用量は本文の確認より先に記録する。
                 if let usage = decoded.usageMetadata {
                     UsageTracker.shared.record(
                         inputTokens: usage.promptTokenCount ?? 0,
                         outputTokens: usage.candidatesTokenCount ?? 0
                     )
                 }
-                await handleSuccess(recordingId: recordingId, text: text)
+                guard let text = decoded.firstText else {
+                    handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
+                    return
+                }
+                handleSuccess(recordingId: recordingId, text: text)
             } catch {
-                print("[Gemini Audio Parse Error]: \(error.localizedDescription)")
-                await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
+                print("[Gemini Audio Parse Error]: statusCode=\(statusCode)")
+                handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
             }
         }
     }
 
     nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        Task { @MainActor in
-            backgroundCompletionHandler?()
+        MainActor.assumeIsolated {
+            let completionHandler = backgroundCompletionHandler
             backgroundCompletionHandler = nil
+            completionHandler?()
         }
     }
 }

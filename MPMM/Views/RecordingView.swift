@@ -6,6 +6,9 @@ struct RecordingView: View {
     @EnvironmentObject private var transcriptionService: TranscriptionService
 
     @StateObject private var viewModel = RecordingViewModel()
+    @State private var needsAPIKey = false
+    @State private var showAPIKeyAlert = false
+    @State private var showSettings = false
 
     var body: some View {
         NavigationStack {
@@ -65,6 +68,22 @@ struct RecordingView: View {
             } message: {
                 Text("録音の開始に失敗しました。もう一度お試しください。")
             }
+            // FR-02 エラー①：録音データなし
+            .alert("録音データがありません", isPresented: durationZeroBinding) {
+                Button("OK", role: .cancel) { dismiss() }
+            } message: {
+                Text("録音が短すぎます。もう一度お試しください。")
+            }
+            // FR-17 エラー③：クラウド方式を選んだがAPIキーが未設定
+            .alert("Gemini APIキーが未設定です", isPresented: $showAPIKeyAlert) {
+                Button("設定を開く") { showSettings = true }
+                Button("キャンセル", role: .cancel) { dismiss() }
+            } message: {
+                Text("設定画面でAPIキーを入力してください。")
+            }
+            .sheet(isPresented: $showSettings, onDismiss: { dismiss() }) {
+                SettingsView()
+            }
             .task {
                 await viewModel.startRecording(context: viewContext)
                 if !viewModel.isRecording && viewModel.error == nil {
@@ -82,11 +101,17 @@ struct RecordingView: View {
                 // 画面を閉じる手段が他にないためここで検知して閉じる
                 if shouldDismiss { dismiss() }
             }
-            .sheet(isPresented: $viewModel.shouldShowMethodSheet, onDismiss: { dismiss() }) {
+            .sheet(isPresented: $viewModel.shouldShowMethodSheet, onDismiss: {
+                if needsAPIKey { showAPIKeyAlert = true } else { dismiss() }
+            }) {
                 TranscriptionMethodSheetView(
                     durationSeconds: viewModel.pendingDuration,
                     dismissLabel: "あとで"
                 ) { method in
+                    if method == .cloud, !CloudTranscriptionService.hasAPIKey {
+                        needsAPIKey = true
+                        return
+                    }
                     viewModel.startBackgroundTranscription(method: method, context: viewContext)
                 }
             }
@@ -138,7 +163,7 @@ struct RecordingView: View {
         Button {
             Task {
                 let showingSheet = await viewModel.stopRecording(context: viewContext)
-                if !showingSheet {
+                if !showingSheet && viewModel.error == nil {
                     dismiss()
                 }
             }
@@ -163,6 +188,13 @@ struct RecordingView: View {
     private var permissionDeniedBinding: Binding<Bool> {
         Binding(
             get: { viewModel.error == .permissionDenied },
+            set: { if !$0 { viewModel.error = nil } }
+        )
+    }
+
+    private var durationZeroBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.error == .durationZero },
             set: { if !$0 { viewModel.error = nil } }
         )
     }

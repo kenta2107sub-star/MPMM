@@ -25,14 +25,17 @@ struct ToggleRecordingPauseIntent: LiveActivityIntent {
         // （SWIFT_ACTIVE_COMPILATION_CONDITIONSでMPMMターゲットのみに設定。architecture.md参照）
         #if APP_TARGET
         let service = AudioRecorderService.shared
+        guard let id = UUID(uuidString: recordingId), service.currentRecordingId == id else { return .result() }
         if service.isPaused {
-            service.resumeRecording()
+            service.resumeRecording(recordingId: id)
         } else {
-            service.pauseRecording()
+            service.pauseRecording(recordingId: id)
         }
 
-        if let activity = Activity<RecordingActivityAttributes>.activities.first(where: { $0.attributes.recordingId == recordingId }) {
+        if let activity = Activity<RecordingActivityAttributes>.activities.first(where: { $0.attributes.recordingId == id.uuidString }) {
             var state = activity.content.state
+            // 再開に失敗して状態が変わらなかった場合、停止中の時間を経過時間に足さない。
+            guard state.isPaused != service.isPaused else { return .result() }
             if service.isPaused {
                 state.pausedElapsedSeconds = Date().timeIntervalSince(state.effectiveStartDate)
             } else {
@@ -59,12 +62,13 @@ struct StopRecordingIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         // ToggleRecordingPauseIntentと同じ理由でAPP_TARGETフラグを使う
         #if APP_TARGET
-        let context = PersistenceController.shared.viewContext
-        if let id = UUID(uuidString: recordingId) {
+        guard let id = UUID(uuidString: recordingId) else { return .result() }
+        if AudioRecorderService.shared.currentRecordingId == id {
+            let context = PersistenceController.shared.viewContext
             await RecordingViewModel.stopRecordingFromLiveActivity(recordingId: id, context: context)
         }
 
-        if let activity = Activity<RecordingActivityAttributes>.activities.first(where: { $0.attributes.recordingId == recordingId }) {
+        if let activity = Activity<RecordingActivityAttributes>.activities.first(where: { $0.attributes.recordingId == id.uuidString }) {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
         #endif

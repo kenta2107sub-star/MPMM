@@ -211,20 +211,21 @@ import Foundation
 
 enum KeychainError: Error {
     case saveFailed(OSStatus)
-    case updateFailed(OSStatus)
 }
 
 class KeychainService {
     static func save(key: String, value: String) throws {
-        let data = Data(value.utf8)
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrAccount: key,
-            kSecValueData: data
+            kSecAttrAccount: key
         ]
-        // 既存のキーを削除してから追加（upsert）
-        SecItemDelete(query as CFDictionary)
-        let status = SecItemAdd(query as CFDictionary, nil)
+        let data = Data(value.utf8)
+        var item = query
+        item[kSecValueData] = data
+        var status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+        }
         guard status == errSecSuccess else {
             throw KeychainError.saveFailed(status)
         }
@@ -763,7 +764,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
                 "thinkingConfig": ["thinkingBudget": 0]
             ]
         ]
-        guard let url = URL(string: "\(endpoint)?key=\(apiKey)"),
+        guard let url = URL(string: endpoint),
               let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
             await updateStatus(.error, detail: "リクエストの作成に失敗しました。", recordingId: recordingId, context: context)
             throw URLError(.badURL)
@@ -776,6 +777,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let task = session.uploadTask(with: request, fromFile: fileURL)
@@ -879,8 +881,8 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
             }
 
             let statusCode = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-            if let error {
-                print("[Gemini Audio Error]: \(error.localizedDescription)")
+            if error != nil {
+                print("[Gemini Audio Error]: statusCode=\(statusCode)")
                 await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしに失敗しました。もう一度試してください。")
                 return
             }
@@ -903,7 +905,7 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
                 }
                 await handleSuccess(recordingId: recordingId, text: text)
             } catch {
-                print("[Gemini Audio Parse Error]: \(error.localizedDescription)")
+                print("[Gemini Audio Parse Error]: statusCode=\(statusCode)")
                 await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
             }
         }
@@ -1100,7 +1102,7 @@ class SummarizationService {
             await updateStatus(.error, detail: Self.detailMessage(for: error), recordingId: recordingId, context: context)
             throw error
         } catch {
-            await updateStatus(.error, detail: "ネットワークエラー：\(error.localizedDescription)", recordingId: recordingId, context: context)
+            await updateStatus(.error, detail: "ネットワーク接続を確認し、もう一度試してください。", recordingId: recordingId, context: context)
             throw SummarizationError.networkError(error)
         }
     }
@@ -1114,17 +1116,18 @@ class SummarizationService {
         case .parseFailed: return "要約の取得に失敗しました。もう一度試してください。"
         case .emptyTranscription: return "文字起こし結果がありません。先に文字起こしを実行してください。"
         case .quotaExhausted: return "APIのクレジットが不足しています。Google AI Studioで残高を確認してください。"
-        case .networkError(let underlying): return "ネットワークエラー：\(underlying.localizedDescription)"
+        case .networkError: return "ネットワーク接続を確認し、もう一度試してください。"
         }
     }
 
     // MARK: - Gemini API 呼び出し
     private func callGemini(prompt: String, apiKey: String) async throws -> String {
-        guard let url = URL(string: "\(endpoint)?key=\(apiKey)") else {
+        guard let url = URL(string: endpoint) else {
             throw SummarizationError.httpError(0)
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body = GeminiRequest(contents: [.init(parts: [.init(text: prompt)])])
         request.httpBody = try? JSONEncoder().encode(body)
@@ -1138,8 +1141,7 @@ class SummarizationService {
 
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard statusCode == 200 else {
-            let body = String(data: data, encoding: .utf8) ?? ""
-            print("[Gemini API Error]: statusCode=\(statusCode), body=\(body)")
+            print("[Gemini API Error]: statusCode=\(statusCode)")
             if statusCode == 429 { throw SummarizationError.quotaExhausted }
             throw SummarizationError.httpError(statusCode)
         }
@@ -1162,7 +1164,7 @@ class SummarizationService {
         } catch let error as SummarizationError {
             throw error
         } catch {
-            print("[Gemini Parse Error]: \(error.localizedDescription)")
+            print("[Gemini Parse Error]: statusCode=\(statusCode)")
             throw SummarizationError.parseFailed(error)
         }
     }

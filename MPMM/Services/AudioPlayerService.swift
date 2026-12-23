@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 
 enum AudioPlayerError: Error {
     case fileNotFound
@@ -12,6 +13,21 @@ class AudioPlayerService: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var isPlaying: Bool = false
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
+
+    private var interruptionObserver: AnyCancellable?
+
+    override init() {
+        super.init()
+        // FR-06：着信などでシステムが再生を止めてもdelegateには通知されないため、再生中の表示をここで戻す。
+        interruptionObserver = NotificationCenter.default
+            .publisher(for: AVAudioSession.interruptionNotification)
+            .filter { $0.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.isPlaying else { return }
+                self.pause()
+            }
+    }
 
     // MARK: - 初期化（FR-06）
     func load(filePath: String) throws {

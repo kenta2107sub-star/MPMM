@@ -10,7 +10,11 @@ import CoreData
 // ユーザーが再実行できる状態まで戻す。
 
 enum RecordingRecoveryService {
-    static func recoverStuckStatuses(context: NSManagedObjectContext) async {
+    // uploadingRecordingIds：OSが送信を続けているクラウド文字起こし（FR-17）。中断ではないため対象から外す。
+    // 未処理に戻すと、結果の到着前に再実行できてしまい、同じ音声に二重に課金される。
+    static func recoverStuckStatuses(
+        context: NSManagedObjectContext, uploadingRecordingIds: Set<UUID> = []
+    ) async {
         await context.perform {
             let req = NSFetchRequest<Recording>(entityName: "Recording")
             req.predicate = NSPredicate(
@@ -30,7 +34,7 @@ enum RecordingRecoveryService {
                     recording.status = hasSummary
                         ? RecordingStatus.summarized.rawValue
                         : (hasTranscription ? RecordingStatus.transcribed.rawValue : RecordingStatus.idle.rawValue)
-                case .transcribing:
+                case .transcribing where !uploadingRecordingIds.contains(id):
                     recording.status = hasTranscription
                         ? RecordingStatus.transcribed.rawValue
                         : RecordingStatus.idle.rawValue

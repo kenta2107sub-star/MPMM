@@ -34,6 +34,68 @@ public class Summary: NSManagedObject {
 // MARK: - Recording 拡張
 
 extension Recording: Identifiable {
+    // FR-04・FR-06・FR-17：再生・文字起こしで使う、現在有効な音声ファイルのパス。
+    var audioFilePath: String? {
+        filePath.map { RecordingFileLocation.currentPath(for: $0) }
+    }
+
+    // FR-12：派生データは論理外部キーで結び付いているため、同じIDの全件を削除する。
+    func deleteWithAssociatedData(
+        in context: NSManagedObjectContext,
+        pendingDeletions: PendingRecordingDeletions = .init()
+    ) throws {
+        var associatedObjects: [NSManagedObject] = []
+        if let id {
+            for entityName in ["Summary", "Transcription"] {
+                let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
+                request.predicate = NSPredicate(format: "recordingId == %@", id as CVarArg)
+                associatedObjects.append(contentsOf: try context.fetch(request))
+            }
+        }
+
+        // 削除のrollbackに、以前からある編集を巻き込まない。
+        if context.hasChanges { try context.save() }
+
+        let marker = try pendingDeletions.prepare(for: filePath)
+        let previousUndoManager = context.undoManager
+        let deletionUndo = UndoManager()
+        deletionUndo.groupsByEvent = false
+        context.undoManager = deletionUndo
+        defer { context.undoManager = previousUndoManager }
+
+        deletionUndo.beginUndoGrouping()
+        for object in associatedObjects { context.delete(object) }
+        context.delete(self)
+        context.processPendingChanges()
+        deletionUndo.endUndoGrouping()
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+
+        // DB保存の成功まで音声を保持し、音声を消せなければ同じDB行を復元する。
+        guard let marker else { return }
+        do {
+            try pendingDeletions.removeUnreferencedAudio(for: marker, in: context)
+        } catch {
+            deletionUndo.undo()
+            do {
+                try context.save()
+            } catch {
+                context.rollback()
+                throw error
+            }
+            throw error
+        }
+        do {
+            try pendingDeletions.removeMarker(marker)
+        } catch {
+            print("[FR-12] Pending recording deletion marker cleanup will be retried")
+        }
+    }
+
     var statusEnum: RecordingStatus {
         RecordingStatus(rawValue: status ?? "idle") ?? .idle
     }
@@ -51,9 +113,160 @@ extension Recording: Identifiable {
     }
 
     var formattedCreatedAt: String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy/MM/dd HH:mm"
-        return f.string(from: createdAt ?? Date())
+        DateFormatter.recordingTimestamp.string(from: createdAt ?? Date())
+    }
+}
+
+extension DateFormatter {
+    // FR-01・FR-21：端末の暦が和暦でも「yyyy」を西暦で出力する。
+    static let recordingTimestamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy/MM/dd HH:mm"
+        return formatter
+    }()
+}
+
+// MARK: - 音声ファイルの場所
+
+enum RecordingFileLocation {
+    static var recordingsDirectory: URL {
+        URL.documentsDirectory.appendingPathComponent("recordings", isDirectory: true)
+    }
+
+    // アプリの更新・再インストールでコンテナの絶対パスが変わると、DBのfilePathは古い場所を指したままになる。
+    // 記録された場所に音声がなければ、現在のrecordingsにある同名の音声を使う。
+    static func currentPath(
+        for storedPath: String,
+        in recordingsDirectory: URL = Self.recordingsDirectory,
+        fileManager: FileManager = .default
+    ) -> String {
+        guard !storedPath.isEmpty, !fileManager.fileExists(atPath: storedPath) else { return storedPath }
+        let moved = recordingsDirectory.appendingPathComponent(URL(fileURLWithPath: storedPath).lastPathComponent)
+        return fileManager.fileExists(atPath: moved.path) ? moved.path : storedPath
+    }
+}
+
+// MARK: - 中断された録音削除の再開（FR-12）
+
+struct PendingRecordingDeletions {
+    private let recordingsDirectory: URL
+    private let fileManager: FileManager
+
+    init(
+        recordingsDirectory: URL = RecordingFileLocation.recordingsDirectory,
+        fileManager: FileManager = .default
+    ) {
+        self.recordingsDirectory = recordingsDirectory.standardizedFileURL
+        self.fileManager = fileManager
+    }
+
+    private var markerDirectory: URL {
+        recordingsDirectory.appendingPathComponent(".pending-deletions", isDirectory: true)
+    }
+
+    func markerURL(for id: UUID) -> URL {
+        markerDirectory.appendingPathComponent(id.uuidString).appendingPathExtension("json")
+    }
+
+    // 同じ名前で新しい音声が作成された場合に、以前のマーカーで削除しない。
+    private struct FileIdentity: Codable, Equatable {
+        let volume: UInt64
+        let inode: UInt64
+        let createdAt: Date
+    }
+
+    func prepare(for path: String?) throws -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        let currentPath = RecordingFileLocation.currentPath(for: path, in: recordingsDirectory, fileManager: fileManager)
+        let audio = URL(fileURLWithPath: currentPath).standardizedFileURL
+        guard let identity = try fileIdentity(at: audio) else { return nil }
+        let id = audio.deletingPathExtension().lastPathComponent
+        guard audio.deletingLastPathComponent().resolvingSymlinksInPath().path == recordingsDirectory.resolvingSymlinksInPath().path,
+              let uuid = UUID(uuidString: id), audio.lastPathComponent == "\(uuid.uuidString).m4a" else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+
+        // DBより先に記録する。保存前に終了しても、DBの参照が音声を保護する。
+        try fileManager.createDirectory(at: markerDirectory, withIntermediateDirectories: true)
+        let marker = markerURL(for: uuid)
+        try JSONEncoder().encode(identity).write(to: marker, options: .atomic)
+        return marker
+    }
+
+    func recover(in context: NSManagedObjectContext) {
+        let markers: [URL]
+        do {
+            markers = try fileManager.contentsOfDirectory(at: markerDirectory, includingPropertiesForKeys: [.isRegularFileKey])
+        } catch let error where isMissingFile(error) {
+            return
+        } catch {
+            print("[FR-12] Could not open pending recording deletions")
+            return
+        }
+
+        for marker in markers {
+            guard let id = UUID(uuidString: marker.deletingPathExtension().lastPathComponent),
+                  marker.lastPathComponent == markerURL(for: id).lastPathComponent else { continue }
+            do {
+                guard try marker.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+                try removeUnreferencedAudio(for: marker, in: context)
+                try removeMarker(marker)
+            } catch {
+                print("[FR-12] Pending recording deletion will be retried")
+            }
+        }
+    }
+
+    fileprivate func removeUnreferencedAudio(for marker: URL, in context: NSManagedObjectContext) throws {
+        guard marker.pathExtension == "json",
+              let id = UUID(uuidString: marker.deletingPathExtension().lastPathComponent) else { return }
+        let audio = recordingsDirectory.appendingPathComponent("\(id.uuidString).m4a")
+        let request = NSFetchRequest<Recording>(entityName: "Recording")
+        request.predicate = NSPredicate(
+            format: "id == %@ OR filePath ==[c] %@ OR filePath ==[c] %@",
+            id as CVarArg, audio.path, audio.resolvingSymlinksInPath().path
+        )
+        request.fetchLimit = 1
+        guard try context.fetch(request).isEmpty else { return }
+
+        let markedIdentity = try JSONDecoder().decode(FileIdentity.self, from: Data(contentsOf: marker))
+        guard try fileIdentity(at: audio) == markedIdentity else { return }
+        try removeIfPresent(audio)
+    }
+
+    fileprivate func removeMarker(_ marker: URL) throws {
+        try removeIfPresent(marker)
+    }
+
+    private func fileIdentity(at url: URL) throws -> FileIdentity? {
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try fileManager.attributesOfItem(atPath: url.path)
+        } catch let error where isMissingFile(error) {
+            return nil
+        }
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let volume = attributes[.systemNumber] as? NSNumber,
+              let inode = attributes[.systemFileNumber] as? NSNumber,
+              let createdAt = attributes[.creationDate] as? Date else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return FileIdentity(volume: volume.uint64Value, inode: inode.uint64Value, createdAt: createdAt)
+    }
+
+    private func removeIfPresent(_ url: URL) throws {
+        do {
+            try fileManager.removeItem(atPath: url.path)
+        } catch let error where isMissingFile(error) {
+            // 前回の処理で既に削除されている場合も完了とする。
+        }
+    }
+
+    private func isMissingFile(_ error: Error) -> Bool {
+        let cocoa = error as NSError
+        return cocoa.domain == NSCocoaErrorDomain
+            && (cocoa.code == NSFileNoSuchFileError || cocoa.code == NSFileReadNoSuchFileError)
     }
 }
 

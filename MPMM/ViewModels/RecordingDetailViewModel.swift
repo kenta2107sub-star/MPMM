@@ -12,6 +12,7 @@ class RecordingDetailViewModel: ObservableObject {
     @Published var summaryError: SummaryDetailError? = nil
     @Published var playerLoadError: Bool = false
     @Published var showMethodSheet: Bool = false
+    @Published var showAPIKeyAlert: Bool = false
 
     let playerService = AudioPlayerService()
     private var cancellables = Set<AnyCancellable>()
@@ -22,7 +23,6 @@ class RecordingDetailViewModel: ObservableObject {
             .sink { [weak self] time in
                 guard let self else { return }
                 let dur = self.playerService.duration
-                if !self.isPlaying { return }
                 self.playbackPosition = dur > 0 ? time / dur : 0
             }
             .store(in: &cancellables)
@@ -91,9 +91,11 @@ class RecordingDetailViewModel: ObservableObject {
         } catch TranscriptionServiceError.fileNotFound {
             transcriptionError = .fileNotFound
         } catch CloudTranscriptionError.apiKeyMissing {
-            transcriptionError = .apiKeyMissing
+            showAPIKeyAlert = true
         } catch CloudTranscriptionError.fileNotFound {
             transcriptionError = .fileNotFound
+        } catch CloudTranscriptionError.fileTooLargeForInline {
+            transcriptionError = .fileTooLarge
         } catch is CloudTranscriptionError {
             transcriptionError = .cloudProcessingFailed
         } catch {
@@ -109,13 +111,15 @@ class RecordingDetailViewModel: ObservableObject {
         do {
             try await SummarizationService.shared.summarize(recordingId: recordingId, context: context)
         } catch SummarizationError.apiKeyMissing {
-            summaryError = .apiKeyMissing
+            showAPIKeyAlert = true
         } catch SummarizationError.emptyTranscription {
             summaryError = .emptyTranscription
         } catch SummarizationError.quotaExhausted {
             summaryError = .quotaExhausted
         } catch SummarizationError.httpError(let code) {
             summaryError = .httpError(code)
+        } catch SummarizationError.networkError {
+            summaryError = .networkError
         } catch {
             summaryError = .parseFailed
         }
@@ -129,7 +133,7 @@ enum TranscriptionDetailError: Equatable {
     case processingFailed
     case cloudProcessingFailed
     case fileNotFound
-    case apiKeyMissing
+    case fileTooLarge
     case httpError(Int)  // SummaryDetailErrorとの対称性のために追加（コードレビュー🟡5対応）
 
     var message: String {
@@ -137,21 +141,22 @@ enum TranscriptionDetailError: Equatable {
         case .processingFailed: return "文字起こしに失敗しました。もう一度試してください。"
         case .cloudProcessingFailed: return "クラウド文字起こしに失敗しました。もう一度試してください。"
         case .fileNotFound: return "音声ファイルが見つかりません。"
-        case .apiKeyMissing: return "Gemini APIキーが未設定です。設定画面で入力してください。"
+        case .fileTooLarge: return "音声ファイルのサイズが上限を超えています。"
         case .httpError(let code): return "文字起こしに失敗しました（エラーコード: \(code)）。もう一度試してください。"
         }
     }
 
     var canRetry: Bool {
         switch self {
-        case .processingFailed, .cloudProcessingFailed, .httpError: return true
-        case .fileNotFound, .apiKeyMissing: return false
+        // 上限超過は、方式選択に戻ってオンデバイスを選べば実行できる（FR-17 エラー④）。
+        case .processingFailed, .cloudProcessingFailed, .fileTooLarge, .httpError: return true
+        case .fileNotFound: return false
         }
     }
 }
 
 enum SummaryDetailError: Equatable {
-    case apiKeyMissing
+    case networkError
     case httpError(Int)
     case parseFailed
     case emptyTranscription
@@ -159,7 +164,7 @@ enum SummaryDetailError: Equatable {
 
     static func == (lhs: SummaryDetailError, rhs: SummaryDetailError) -> Bool {
         switch (lhs, rhs) {
-        case (.apiKeyMissing, .apiKeyMissing): return true
+        case (.networkError, .networkError): return true
         case (.parseFailed, .parseFailed): return true
         case (.emptyTranscription, .emptyTranscription): return true
         case (.quotaExhausted, .quotaExhausted): return true
@@ -170,7 +175,7 @@ enum SummaryDetailError: Equatable {
 
     var message: String {
         switch self {
-        case .apiKeyMissing: return "Gemini APIキーが未設定です。設定画面で入力してください。"
+        case .networkError: return "ネットワーク接続を確認し、もう一度試してください。"
         case .quotaExhausted: return "APIのクレジットが不足しています。Google AI Studioで残高を確認してください。"
         case .httpError(let code): return "要約に失敗しました（エラーコード: \(code)）。もう一度試してください。"
         case .parseFailed: return "要約の取得に失敗しました。もう一度試してください。"
@@ -180,7 +185,7 @@ enum SummaryDetailError: Equatable {
 
     var canRetry: Bool {
         switch self {
-        case .httpError, .parseFailed: return true
+        case .networkError, .httpError, .parseFailed: return true
         default: return false
         }
     }

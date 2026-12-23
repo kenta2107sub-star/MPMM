@@ -389,7 +389,7 @@ FR-17 エラー①：音声ファイル読み込み失敗・アップロード�
 → 音声ファイルが見つからない場合は lastErrorDetail に「音声ファイルが見つかりません。」を保存する
 → SCR-02の上部に赤いバナー：lastErrorDetail の内容を表示する
 → 「再試行」ボタンを表示する（タップでFR-16を再表示する）
-→ デバッグログ：print("[Gemini Audio Error]: \(error.localizedDescription)")
+→ デバッグログ：print("[Gemini Audio Error]: statusCode=\(statusCode)")
 
 FR-17 エラー②：HTTPエラー（200以外）
 → Recordingの status を "error" に更新する
@@ -540,7 +540,7 @@ FR-00 エラー①：WhisperKit初期化失敗
    - 30,000文字以下 → プロンプトに `{transcription_text}` を埋め込む。ステップ8へ
    - 30,000文字超 → 30,000文字ずつに分割し、各チャンクを個別にステップ8〜10で処理して要約テキスト群を生成する。全チャンク完了後、チャンク分割プロンプトで再度Gemini APIを呼び出して1つに統合する
 8. `URLSession.shared.data(for: request)` で Gemini APIへPOSTリクエストを送る
-   - エンドポイント：`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GeminiAPIKey}`
+   - エンドポイント：`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`（認証はHTTPヘッダー `x-goog-api-key`）
    - HTTPメソッド：POST
    - Content-Type：`application/json`
    - ボディ：`{"contents": [{"parts": [{"text": プロンプト}]}]}`
@@ -579,13 +579,13 @@ FR-05 エラー②：ネットワークエラー・HTTPエラー（200以外）
 → Recordingの status を "error" に更新する
 → SCR-02 の上部に赤いバナー：「要約に失敗しました（エラーコード: {HTTPステータスコード}）。もう一度試してください。」
 → 「再試行」ボタンを表示する（タップでFR-05を再実行）
-→ デバッグログ：print("[Gemini API Error]: statusCode=\(statusCode), body=\(responseBody)")
+→ デバッグログ：print("[Gemini API Error]: statusCode=\(statusCode)")
 
 FR-05 エラー③：レスポンスのパース失敗
 → Recordingの status を "error" に更新する
 → SCR-02 の上部に赤いバナー：「要約の取得に失敗しました。もう一度試してください。」
 → 「再試行」ボタンを表示する
-→ デバッグログ：print("[Gemini Parse Error]: \(error.localizedDescription)")
+→ デバッグログ：print("[Gemini Parse Error]: statusCode=\(statusCode)")
 
 FR-05 エラー④：文字起こしテキストが空
 → SCR-02 の上部に赤いバナー：「文字起こし結果がありません。先に文字起こしを実行してください。」
@@ -777,7 +777,7 @@ FR-06 エラー①：音声ファイルが見つからない
 2. `autoTranscribe` が `false` に変更された場合 → `autoSummarize` トグルを `disabled` にし、`autoSummarize` の値も `false` に更新する（自動文字起こしなしで自動要約は成立しないため）
 
 #### 処理フロー（APIキー保存）
-1. APIキーテキストフィールドに入力する（入力中はマスク表示、目アイコンで表示/非表示切り替え）
+1. APIキーテキストフィールドに入力する（入力中はマスク表示、目アイコンで表示/非表示切り替え）。アプリを離れたら入力欄を再びマスクし、戻った後も次に目アイコンを押すまでマスクを維持する。
 2. 「保存」ボタンタップ → `KeychainService.save(key: "GeminiAPIKey", value: apiKey)` で Keychain に保存する
 3. ボタンラベルを「保存しました ✓」に変更し、2秒後に「保存」に戻す
 
@@ -1357,7 +1357,7 @@ FR-21 エラー②：共有元ファイルが音声形式でない、または�
 
 ### NF-04：エラーハンドリング・ログ
 - WhisperKitエラー（FR-04・FR-00）：`do-catch` でキャッチし、`print("[WhisperKit Error]: \(error.localizedDescription)")` でデバッグログを出力する → basic_design.mdのエラー定義一覧に転記すること
-- Gemini APIエラー（FR-05）：HTTPステータスコードとレスポンスボディを `print("[Gemini API Error]: statusCode=\(statusCode)")` でデバッグログを出力する → basic_design.mdのエラー定義一覧に転記すること
+- Gemini APIエラー（FR-05）：HTTPステータスコードのみを `print("[Gemini API Error]: statusCode=\(statusCode)")` でデバッグログを出力する → basic_design.mdのエラー定義一覧に転記すること
 - Core Dataの保存エラー：`do-catch` でキャッチし、`print("[CoreData Error]: \(error)")` でデバッグログを出力する。ユーザーへの通知は行わない（Phase 1）
 - 自動リトライ：行わない（すべてユーザーの手動再試行のみ対応する）
 - ログ出力形式：`[{コンポーネント名} {Error/Info}]: {内容}` の形式で統一する

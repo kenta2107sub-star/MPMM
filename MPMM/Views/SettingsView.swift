@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var usageTracker = UsageTracker.shared
 
     @State private var autoTranscribe = true
@@ -50,7 +51,7 @@ struct SettingsView: View {
                 Section {
                     HStack {
                         Group {
-                            if showAPIKey {
+                            if scenePhase == .active && showAPIKey {
                                 TextField("AIza...", text: $apiKeyText)
                             } else {
                                 SecureField("AIza...", text: $apiKeyText)
@@ -146,6 +147,11 @@ struct SettingsView: View {
             }
             .onAppear {
                 loadSettings()
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase != .active {
+                    showAPIKey = false
+                }
             }
         }
     }

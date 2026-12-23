@@ -25,6 +25,8 @@ struct RecordingDetailView: View {
     @State private var renameBuffer = ""
     @State private var isSeeking = false
     @State private var seekPosition: Double = 0
+    @State private var needsAPIKey = false
+    @State private var showSettings = false
 
     init(recording: Recording, onDelete: @escaping () -> Void) {
         _recording = ObservedObject(wrappedValue: recording)
@@ -90,7 +92,7 @@ struct RecordingDetailView: View {
             Text("この操作は元に戻せません。")
         }
         .onAppear {
-            if let filePath = recording.filePath {
+            if let filePath = recording.audioFilePath {
                 viewModel.loadAudio(filePath: filePath)
             }
         }
@@ -102,12 +104,30 @@ struct RecordingDetailView: View {
                 seekPosition = pos
             }
         }
-        .sheet(isPresented: $viewModel.showMethodSheet) {
+        // FR-05 エラー①・FR-17 エラー③：APIキー未設定
+        .alert("Gemini APIキーが未設定です", isPresented: $viewModel.showAPIKeyAlert) {
+            Button("設定を開く") { showSettings = true }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("設定画面でAPIキーを入力してください。")
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+        }
+        // 方式選択シートが閉じ終わる前はアラートを表示できないため、onDismissまで待つ。
+        .sheet(isPresented: $viewModel.showMethodSheet, onDismiss: {
+            if needsAPIKey {
+                needsAPIKey = false
+                viewModel.showAPIKeyAlert = true
+            }
+        }) {
             TranscriptionMethodSheetView(
                 durationSeconds: recording.duration,
                 dismissLabel: "キャンセル"
             ) { method in
-                if let id = recording.id {
+                if method == .cloud, !CloudTranscriptionService.hasAPIKey {
+                    needsAPIKey = true
+                } else if let id = recording.id {
                     Task { await viewModel.startTranscription(method: method, recordingId: id, context: viewContext) }
                 }
             }
@@ -254,11 +274,9 @@ struct RecordingDetailView: View {
         if viewModel.isTranscribing || recording.statusEnum == .transcribing {
             processingView(label: "文字起こし中...")
         } else if let error = viewModel.transcriptionError {
-            errorBanner(message: error.message) {
-                if error.canRetry {
-                    viewModel.presentMethodSheet()
-                }
-            }
+            errorBanner(message: error.message, retryAction: error.canRetry ? {
+                viewModel.presentMethodSheet()
+            } : nil)
         } else if recording.statusEnum == .error, transcription?.text?.isEmpty != false {
             // FR-17のクラウド文字起こし失敗（background URLSessionのデリゲート内で発生）や、
             // FR-18の起動時遅延実行など、このViewModelの呼び出しを経由せずに
@@ -319,11 +337,11 @@ struct RecordingDetailView: View {
         if viewModel.isSummarizing || recording.statusEnum == .summarizing {
             processingView(label: "要約中...")
         } else if let error = viewModel.summaryError {
-            errorBanner(message: error.message) {
-                if error.canRetry, let id = recording.id {
+            errorBanner(message: error.message, retryAction: error.canRetry ? {
+                if let id = recording.id {
                     Task { await viewModel.startSummarization(recordingId: id, context: viewContext) }
                 }
-            }
+            } : nil)
         } else if recording.statusEnum == .error, let transcribedText = transcription?.text, !transcribedText.isEmpty,
                   summary?.text?.isEmpty != false {
             // FR-17完了直後の連鎖実行やFR-18（起動時遅延実行）はこのViewModelを経由せずに
@@ -338,6 +356,9 @@ struct RecordingDetailView: View {
         } else if let text = summary?.text, !text.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Markdown(text)
+                    // FR-05：保存済みの要約を開くだけで、本文に含まれる画像URLへ通信しない。
+                    .markdownImageProvider(.asset)
+                    .markdownInlineImageProvider(.asset)
                     .markdownTheme(.mpmm)
                     .padding(16)
                     .background(MPMMTheme.surface)

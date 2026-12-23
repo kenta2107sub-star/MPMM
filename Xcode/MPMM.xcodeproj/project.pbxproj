@@ -65,6 +65,7 @@
 		E3FBFC08302F0475004F4DFB /* WatchRecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FBFC07302F0475004F4DFB /* WatchRecordingView.swift */; };
 		E3FBFD02302F0475004F4DFB /* RecordingSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FBFD01302F0475004F4DFB /* RecordingSyncService.swift */; };
 		FE63E4D2C29ED5E722465126 /* UsageTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */; };
+		123C76C7B7794D0FBBD42864 /* KeychainServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94721694FD014B3CAF10E023 /* KeychainServiceTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -127,6 +128,7 @@
 /* Begin PBXFileReference section */
 		175E54A52ED5DA324698C5BC /* AutoSummarizeService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AutoSummarizeService.swift; sourceTree = "<group>"; };
 		186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UsageTrackerTests.swift; sourceTree = "<group>"; };
+		94721694FD014B3CAF10E023 /* KeychainServiceTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeychainServiceTests.swift; sourceTree = "<group>"; };
 		19FCF6E8B05B0EA2C4BB4302 /* RecordingStatusTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingStatusTests.swift; sourceTree = "<group>"; };
 		2B9BFD5124CD4E2F7C84CFA5 /* TranscriptionMethodSheetView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TranscriptionMethodSheetView.swift; sourceTree = "<group>"; };
 		2EE292BB94B7549EFA740EA1 /* RecordingRecoveryServiceTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingRecoveryServiceTests.swift; sourceTree = "<group>"; };
@@ -236,6 +238,7 @@
 			children = (
 				19FCF6E8B05B0EA2C4BB4302 /* RecordingStatusTests.swift */,
 				186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */,
+				94721694FD014B3CAF10E023 /* KeychainServiceTests.swift */,
 				2EE292BB94B7549EFA740EA1 /* RecordingRecoveryServiceTests.swift */,
 			);
 			name = Tests;
@@ -705,6 +708,7 @@
 			files = (
 				752B9701786EB4EDA4AF2546 /* RecordingStatusTests.swift in Sources */,
 				FE63E4D2C29ED5E722465126 /* UsageTrackerTests.swift in Sources */,
+				123C76C7B7794D0FBBD42864 /* KeychainServiceTests.swift in Sources */,
 				C78F2A98FB64968975AC3640 /* RecordingRecoveryServiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1086,6 +1090,7 @@
 				INFOPLIST_FILE = MPMMShareExtension/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = MPMMShareExtension;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1112,6 +1117,7 @@
 				INFOPLIST_FILE = MPMMShareExtension/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = MPMMShareExtension;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

@@ -71,19 +71,20 @@ class RecordingViewModel: ObservableObject {
     // 戻り値: 方式選択シート（FR-16）を表示すべきかどうか。呼び出し元はfalseの場合のみ即座にdismissしてよい
     @discardableResult
     func stopRecording(context: NSManagedObjectContext, presentMethodChoice: Bool = true) async -> Bool {
+        guard let recording = currentRecording,
+              let recordingId = recording.id,
+              recorderService.currentRecordingId == recordingId else { return false }
+
         stopTimers()
         isRecording = false
+        isPaused = false
 
-        guard let recording = currentRecording,
-              let recordingId = recording.id else { return false }
-
-        let duration = await recorderService.stopRecording()
+        guard let (fileURL, duration) = await recorderService.stopRecording(recordingId: recordingId) else { return false }
         endLiveActivity()
         if duration <= 0 {
             await context.perform {
-                if let filePath = recording.filePath {
-                    try? FileManager.default.removeItem(atPath: filePath)
-                }
+                guard recording.statusEnum == .recording, recording.filePath == fileURL.path else { return }
+                try? FileManager.default.removeItem(at: fileURL)
                 context.delete(recording)
                 try? context.save()
             }
@@ -133,26 +134,31 @@ class RecordingViewModel: ObservableObject {
     // 実際の状態反映（タイマー停止・UI更新）はreconcilePausedState経由で行う。
     // Live Activityからの一時停止操作と同じ経路に統一することで、操作元によらず一貫した挙動にする
     func pauseRecording() {
-        recorderService.pauseRecording()
+        guard let recordingId = currentRecording?.id else { return }
+        recorderService.pauseRecording(recordingId: recordingId)
     }
 
     // MARK: - 録音再開（FR-13）
     func resumeRecording() {
-        recorderService.resumeRecording()
+        guard let recordingId = currentRecording?.id else { return }
+        recorderService.resumeRecording(recordingId: recordingId)
     }
 
     // MARK: - 録音キャンセル
     func cancelRecording(context: NSManagedObjectContext) async {
+        guard let recording = currentRecording,
+              let recordingId = recording.id,
+              recorderService.currentRecordingId == recordingId else { return }
+
         stopTimers()
         isRecording = false
-        await recorderService.stopRecording()
+        isPaused = false
+        guard let (fileURL, _) = await recorderService.stopRecording(recordingId: recordingId) else { return }
         endLiveActivity()
 
-        guard let recording = currentRecording else { return }
         await context.perform {
-            if let filePath = recording.filePath {
-                try? FileManager.default.removeItem(atPath: filePath)
-            }
+            guard recording.statusEnum == .recording, recording.filePath == fileURL.path else { return }
+            try? FileManager.default.removeItem(at: fileURL)
             context.delete(recording)
             try? context.save()
         }
@@ -174,6 +180,8 @@ class RecordingViewModel: ObservableObject {
         waveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
             guard let self else { return }
             Task { @MainActor in
+                // FR-13：一時停止中は波形をフラットのまま保つ。
+                guard self.isRecording, !self.isPaused else { return }
                 let level = self.recorderService.currentAveragePower()
                 self.waveformLevels = (0..<8).map { _ in
                     max(0.05, level + Float.random(in: -0.1...0.1))
@@ -224,6 +232,7 @@ class RecordingViewModel: ObservableObject {
         // Live Activityの停止ボタンなど、stopRecording(context:)を経由しない停止を検知する
         guard isRecording, !recording else { return }
         isRecording = false
+        isPaused = false
         stopTimers()
         currentActivity = nil
         currentRecording = nil
@@ -269,21 +278,28 @@ class RecordingViewModel: ObservableObject {
         }
     }
 
+    // 録音中にアプリが終了すると、前回のLive Activityだけがロック画面で経過時間を進め続ける。起動時に片付ける。
+    static func endOrphanedLiveActivities() async {
+        for activity in Activity<RecordingActivityAttributes>.activities
+        where activity.attributes.recordingId != AudioRecorderService.shared.currentRecordingId?.uuidString {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
     // MARK: - ライブアクティビティからの停止（FR-19・StopRecordingIntent経由）
     // RecordingViewModelのインスタンスが生存していない状態（アプリがバックグラウンド起動された場合等）
     // でも呼び出せるよう、Core Dataからrecordingを直接取得して処理するstaticメソッドとして実装する。
     // 方式選択シートは表示せず、"idle"状態で保存するのみ（ロック画面上ではシートを出せないため）
     static func stopRecordingFromLiveActivity(recordingId: UUID, context: NSManagedObjectContext) async {
-        let duration = await AudioRecorderService.shared.stopRecording()
+        guard let (fileURL, duration) = await AudioRecorderService.shared.stopRecording(recordingId: recordingId) else { return }
         await context.perform {
             let req = NSFetchRequest<Recording>(entityName: "Recording")
-            req.predicate = NSPredicate(format: "id == %@", recordingId as CVarArg)
+            req.predicate = NSPredicate(format: "id == %@ AND status == %@ AND filePath == %@",
+                                        recordingId as CVarArg, RecordingStatus.recording.rawValue, fileURL.path)
             req.fetchLimit = 1
             guard let recording = try? context.fetch(req).first else { return }
             if duration <= 0 {
-                if let filePath = recording.filePath {
-                    try? FileManager.default.removeItem(atPath: filePath)
-                }
+                try? FileManager.default.removeItem(at: fileURL)
                 context.delete(recording)
             } else {
                 recording.duration = duration
