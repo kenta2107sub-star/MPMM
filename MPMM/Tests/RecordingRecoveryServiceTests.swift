@@ -612,6 +612,115 @@ final class RecordingRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testPrepareUpload_oversizedAudio_sendsCompactCopy() async throws {
+        // FR-17・FR-21：上限を超える、拡張子が.m4aのWAV。音は右チャンネルだけに入れる。
+        let recording = makeRecording(status: .idle)
+        let source = try makeStereoWAV(for: try XCTUnwrap(recording.id), seconds: 60)
+        recording.filePath = source.path
+        try context.save()
+        let original = try Data(contentsOf: source)
+        let uploads = try makeUploadsDirectory()
+
+        let prepared = try await CloudTranscriptionService.shared.prepareUpload(
+            recordingId: try XCTUnwrap(recording.id), context: context, directory: uploads, maxAudioBytes: 400_000
+        )
+
+        let request = try XCTUnwrap(prepared)
+        XCTAssertEqual(try Data(contentsOf: source), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: uploads.path), [request.lastPathComponent])
+        let audio = try inlineAudio(in: request)
+        XCTAssertEqual(audio.mimeType, "audio/mp4")
+        XCTAssertLessThanOrEqual(audio.data.count, 400_000)
+
+        let sent = directory.appendingPathComponent("sent.m4a")
+        try audio.data.write(to: sent)
+        let file = try AVAudioFile(forReading: sent)
+        XCTAssertEqual(file.fileFormat.sampleRate, 16_000)
+        XCTAssertEqual(file.fileFormat.channelCount, 1)
+        XCTAssertEqual(Double(file.length) / 16_000, 60, accuracy: 0.2)
+        // 先頭・中央・末尾のどこにも音が残っている。
+        for second in [1, 30, 58] {
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 8_000))
+            file.framePosition = AVAudioFramePosition(second * 16_000)
+            try file.read(into: buffer)
+            let samples = UnsafeBufferPointer(start: try XCTUnwrap(buffer.floatChannelData?[0]), count: Int(buffer.frameLength))
+            XCTAssertGreaterThan(samples.map(abs).max() ?? 0, 0.1, "\(second)秒")
+        }
+    }
+
+    @MainActor
+    func testPrepareUpload_stillOversizedAfterCompacting_reportsLimit() async throws {
+        let recording = makeRecording(status: .idle)
+        recording.filePath = try makeStereoWAV(for: try XCTUnwrap(recording.id), seconds: 2).path
+        try context.save()
+        let uploads = try makeUploadsDirectory()
+
+        do {
+            _ = try await CloudTranscriptionService.shared.prepareUpload(
+                recordingId: try XCTUnwrap(recording.id), context: context, directory: uploads, maxAudioBytes: 1_000
+            )
+            XCTFail("失敗するはずの準備が成功した")
+        } catch CloudTranscriptionError.fileTooLargeForInline {
+            // FR-17 エラー④
+        }
+        XCTAssertEqual(recording.statusEnum, .error)
+        XCTAssertEqual(recording.lastErrorDetail, "音声ファイルのサイズが上限を超えています。")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: uploads.path), [])
+    }
+
+    @MainActor
+    func testPrepareUpload_largestInlineAudio_fitsRequestLimit() async throws {
+        // 0xFFの並びはbase64で全て「/」になり、余分な文字が付くと上限を大きく超える。
+        let recording = makeRecording(status: .idle)
+        let file = try makeAudioFile(for: try XCTUnwrap(recording.id))
+        try Data(repeating: 0xFF, count: CloudTranscriptionService.maxInlineAudioBytes).write(to: file)
+        recording.filePath = file.path
+        try context.save()
+
+        let prepared = try await CloudTranscriptionService.shared.prepareUpload(
+            recordingId: try XCTUnwrap(recording.id), context: context, directory: directory
+        )
+
+        let size = try XCTUnwrap(prepared).resourceValues(forKeys: [.fileSizeKey]).fileSize
+        XCTAssertLessThanOrEqual(try XCTUnwrap(size), 100_000_000)
+    }
+
+    private func makeUploadsDirectory() throws -> URL {
+        let uploads = directory.appendingPathComponent("uploads", isDirectory: true)
+        try FileManager.default.createDirectory(at: uploads, withIntermediateDirectories: true)
+        return uploads
+    }
+
+    private func inlineAudio(in request: URL) throws -> (mimeType: String?, data: Data) {
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: request)) as? [String: Any]
+        let contents = try XCTUnwrap(json?["contents"] as? [[String: Any]])
+        let parts = try XCTUnwrap(contents.first?["parts"] as? [[String: Any]])
+        let audio = try XCTUnwrap(parts.last?["inline_data"] as? [String: String])
+        return (audio["mime_type"], try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(audio["data"]))))
+    }
+
+    private func makeStereoWAV(for id: UUID, seconds: Int) throws -> URL {
+        let url = recordingsDirectory.appendingPathComponent("\(id.uuidString).m4a")
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVAudioFileTypeKey: kAudioFileWAVEType,
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 44_100.0,
+            AVNumberOfChannelsKey: 2,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false
+        ])
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44_100))
+        buffer.frameLength = buffer.frameCapacity
+        let channels = try XCTUnwrap(buffer.floatChannelData)
+        for frame in 0..<Int(buffer.frameLength) {
+            channels[0][frame] = 0
+            channels[1][frame] = 0.8 * sin(Float(frame) * 2 * .pi * 440 / 44_100)
+        }
+        for _ in 0..<seconds { try file.write(from: buffer) }
+        return url
+    }
+
+    @MainActor
     func testPrepareUpload_failuresNeverLeaveTranscribing() async throws {
         let unwritable = makeRecording(status: .idle)
         unwritable.filePath = try makeAudioFile(for: try XCTUnwrap(unwritable.id)).path

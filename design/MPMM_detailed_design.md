@@ -619,6 +619,8 @@ TranscriptionEstimator.recordOnDeviceSample(durationSeconds: recording.duration,
 - background URLSessionは `data(for:)` のようなasync/await便利APIを使えないため、`URLSessionDataDelegate` / `URLSessionTaskDelegate` を実装したデリゲートクラスでレスポンスを受け取る
 - アプリ終了後に転送が完了した場合、iOSは `application(_:handleEventsForBackgroundURLSession:completionHandler:)`（`@UIApplicationDelegateAdaptor` 経由、4-2節参照）でアプリをバックグラウンド起動する。保存しておいた `completionHandler` は、セッションの `urlSessionDidFinishEvents(forBackgroundURLSession:)` デリゲートメソッド内で呼び出す
 - **アップロード用一時ファイルは `NSTemporaryDirectory`（tmp）に置かない。** Appleの公式ドキュメント（File System Basics）およびDeveloper Forumsで明記されている通り、tmpディレクトリの内容はアプリがバックグラウンド・終了状態の間に消去される保証がある。background URLSessionは転送タイミングをOSが独自に決めるため、tmpに置いたファイルが実際の転送前に消え、アップロードが失敗する（実機テストで確認済み：完全終了していなくても軽いバックグラウンド化だけで断続的に失敗する事象の原因）。代わりに `Application Support/PendingUploads/` 配下の永続ディレクトリに書き出す
+- **74MBを超える音声は、軽くしたコピーを送る（2026-12-23追加）**：Gemini APIの上限100MBはリクエスト全体にかかる。以前は変換前のサイズを100MBと比べていたため、約74〜100MBの録音がbase64への変換後に上限を超えていた。`AVAudioFile` と `AVAudioConverter` で少しずつ読み書きし、AAC・モノラル・16kHz・32kbpsのコピーを `PendingUploads` に作る。`AVAudioFile` は中身で形式を判定するため、拡張子が `.m4a` のWAV等（FR-21）も変換できる。コピーは送信用ファイルを作り終えたら削除し、途中でプロセスが終了した場合は起動時の掃除が回収する
+- リクエストのJSONは `.withoutEscapingSlashes` を付けて書き出す。付けないとbase64の「/」が「\/」になり、約1.6%大きくなる
 - アップロード用ファイルは転送完了（成功・失敗いずれも）後に `urlSession(_:task:didCompleteWithError:)` 内で削除する。taskIdentifierごとに `pendingFileURLs: [Int: URL]` で保持し、cleanup漏れを防ぐ
 - **既知の制約（コードでは回避不可）**：ユーザーがApp Switcherでアプリカードを上にスワイプして完全終了させた場合、iOSはbackground URLSessionの転送を強制キャンセルする（`NSURLErrorCancelledReasonUserForceQuitApplication`）。これはOSの意図的な仕様であり、ホーム画面に戻る・他アプリへの単純な切り替え・画面ロックでは発生しない。`TranscriptionMethodSheetView` のクラウド選択カードに注意書きを表示する（4-3節参照）
 - **`pendingTasks` はUserDefaultsに永続化する（コードレビュー🔴1対応）**：`pendingTasks`（taskIdentifier→recordingIdの対応表）はプロセスのメモリ上にしか存在しない。アプリが完全終了した状態で転送が完了すると、新しいプロセスの `pendingTasks` は空になり、どのRecordingへの結果か判別できず結果が握りつぶされる。taskを開始した時点でこの対応表もUserDefaultsに書き出し、`reattachSession()` で読み戻す
@@ -641,7 +643,7 @@ import UIKit
 enum CloudTranscriptionError: Error {
     case apiKeyMissing
     case fileNotFound(String)
-    case fileTooLargeForInline  // 100MB超（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
+    case fileTooLargeForInline  // 軽くしてもmaxInlineAudioBytesを超える
 }
 
 @MainActor
@@ -649,7 +651,8 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     static let shared = CloudTranscriptionService()
 
     private let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    private let inlineSizeLimit = 100_000_000  // 100MB（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
+    // Gemini APIの上限はリクエスト全体で100MB（2026-12-23確認）。base64で4/3倍になるため、変換前は74MBまでとする
+    static let maxInlineAudioBytes = 74_000_000
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(withIdentifier: "com.hoshikenta.MPMM.cloudTranscription")
@@ -739,11 +742,12 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         }
         guard let recording = await Self.fetchRecording(recordingId, context: context) else { return }
         let filePath = recording.filePath ?? ""
+        // 74MBを超える場合は、writeCompactCopy(of:to:)で作った軽いコピーを読み込む（読み込み後に削除する）
         guard let audioData = FileManager.default.contents(atPath: filePath) else {
             await updateStatus(.error, detail: "音声ファイルが見つかりません。", recordingId: recordingId, context: context)
             throw CloudTranscriptionError.fileNotFound(filePath)
         }
-        guard audioData.count <= inlineSizeLimit else {
+        guard audioData.count <= Self.maxInlineAudioBytes else {
             await updateStatus(.error, detail: "音声ファイルのサイズが上限を超えています。", recordingId: recordingId, context: context)
             throw CloudTranscriptionError.fileTooLargeForInline
         }
@@ -765,7 +769,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             ]
         ]
         guard let url = URL(string: endpoint),
-              let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
+              let httpBody = try? JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes) else {
             await updateStatus(.error, detail: "リクエストの作成に失敗しました。", recordingId: recordingId, context: context)
             throw URLError(.badURL)
         }
@@ -786,6 +790,37 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         pendingFileURLs[task.taskIdentifier] = fileURL
         persistPendingTasks()
         task.resume()
+    }
+
+    // 1チャンネル・16kHz・32kbpsのAACにしたコピーを作る。元のファイルは変更しない。
+    // AVAudioFileは中身で形式を判定するため、拡張子が.m4aのWAV等（FR-21）も読める。
+    private static func writeCompactCopy(of source: URL, to destination: URL) throws {
+        let output = try AVAudioFile(forWriting: destination, settings: [
+            AVAudioFileTypeKey: kAudioFileM4AType,  // 拡張子のないファイル名でもm4aとして書き出す
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 16_000.0,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 32_000
+        ])
+        let reader = try AudioChunkReader(url: source)
+        guard let converter = AVAudioConverter(from: reader.format, to: output.processingFormat),
+              let buffer = AVAudioPCMBuffer(pcmFormat: output.processingFormat, frameCapacity: 32_768) else {
+            throw CloudTranscriptionError.requestPreparationFailed
+        }
+        converter.downmix = true
+
+        var status = AVAudioConverterOutputStatus.haveData
+        while status == .haveData {
+            try autoreleasepool {
+                var conversionError: NSError?
+                status = converter.convert(to: buffer, error: &conversionError) { _, inputStatus in
+                    reader.next(inputStatus)
+                }
+                if let error = reader.error ?? conversionError { throw error }
+                if buffer.frameLength > 0 { try output.write(from: buffer) }
+            }
+        }
+        guard status == .endOfStream else { throw CloudTranscriptionError.requestPreparationFailed }
     }
 
     private static func fetchRecording(_ recordingId: UUID, context: NSManagedObjectContext) async -> Recording? {

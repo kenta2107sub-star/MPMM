@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import CoreData
 import UIKit
 
@@ -11,7 +12,7 @@ import UIKit
 enum CloudTranscriptionError: Error {
     case apiKeyMissing
     case fileNotFound(String)
-    case fileTooLargeForInline  // 100MB超（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
+    case fileTooLargeForInline  // 軽くしてもmaxInlineAudioBytesを超える
     case requestPreparationFailed
 
     // Recording.lastErrorDetailに保存する文言
@@ -30,7 +31,9 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     static let shared = CloudTranscriptionService()
 
     private let endpoint = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")!
-    nonisolated private static let inlineSizeLimit = 100_000_000  // 100MB（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
+    // Gemini APIの上限はリクエスト全体で100MB（公式ドキュメントで確認済み：2026-12-23）。
+    // base64で4/3倍になるため、変換前の音声は74MBまでとする。
+    nonisolated static let maxInlineAudioBytes = 74_000_000
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(withIdentifier: "com.hoshikenta.MPMM.cloudTranscription")
@@ -162,16 +165,19 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
 
     // 送信用ファイルを作る。録音が存在しない場合と、準備中に削除された場合はnilを返す（FR-12）。
     // 途中で失敗した場合は必ずstatusを"error"にし、「文字起こし中」のまま残さない。
-    func prepareUpload(recordingId: UUID, context: NSManagedObjectContext, directory: URL) async throws -> URL? {
+    func prepareUpload(
+        recordingId: UUID, context: NSManagedObjectContext, directory: URL,
+        maxAudioBytes: Int = CloudTranscriptionService.maxInlineAudioBytes
+    ) async throws -> URL? {
         guard let recording = await Self.fetchRecording(recordingId, context: context) else { return nil }
         let audioPath = recording.audioFilePath ?? ""
         let fileURL = directory.appendingPathComponent(UUID().uuidString)
         updateStatus(.transcribing, recordingId: recordingId, context: context)
 
         do {
-            // 長い録音では読み込みとbase64変換に数秒かかるため、メインスレッドの外で行う。
+            // 長い録音では音声とbase64の変換に時間がかかるため、メインスレッドの外で行う。
             try await Task.detached(priority: .userInitiated) {
-                try Self.writeRequestBody(audioPath: audioPath, to: fileURL)
+                try Self.writeRequestBody(audioPath: audioPath, to: fileURL, maxAudioBytes: maxAudioBytes)
             }.value
         } catch {
             let failure = error as? CloudTranscriptionError ?? .requestPreparationFailed
@@ -186,12 +192,21 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         return fileURL
     }
 
-    nonisolated private static func writeRequestBody(audioPath: String, to fileURL: URL) throws {
-        guard let audioData = FileManager.default.contents(atPath: audioPath) else {
-            throw CloudTranscriptionError.fileNotFound(audioPath)
+    nonisolated private static func writeRequestBody(audioPath: String, to fileURL: URL, maxAudioBytes: Int) throws {
+        // 途中でプロセスが終了しても起動時の掃除で回収されるよう、送信用ファイルと同じ場所にUUIDの名前で置く。
+        let compactURL = fileURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: compactURL) }
+
+        var uploadPath = audioPath
+        if let size = fileSize(atPath: audioPath), size > maxAudioBytes {
+            try writeCompactCopy(of: URL(fileURLWithPath: audioPath), to: compactURL)
+            uploadPath = compactURL.path
+            guard let compactSize = fileSize(atPath: uploadPath), compactSize <= maxAudioBytes else {
+                throw CloudTranscriptionError.fileTooLargeForInline
+            }
         }
-        guard audioData.count <= inlineSizeLimit else {
-            throw CloudTranscriptionError.fileTooLargeForInline
+        guard let audioData = FileManager.default.contents(atPath: uploadPath) else {
+            throw CloudTranscriptionError.fileNotFound(uploadPath)
         }
         let body: [String: Any] = [
             "contents": [[
@@ -206,7 +221,44 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
                 "thinkingConfig": ["thinkingLevel": "MINIMAL"]
             ]
         ]
-        try JSONSerialization.data(withJSONObject: body).write(to: fileURL, options: .atomic)
+        // 「/」を「\/」に置き換えると、base64が約1.6%大きくなり上限の計算と合わなくなる。
+        try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
+            .write(to: fileURL, options: .atomic)
+    }
+
+    nonisolated private static func fileSize(atPath path: String) -> Int? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int
+    }
+
+    // 1チャンネル・16kHz・32kbpsのAACにしたコピーを作る。元のファイルは変更しない。
+    // AVAudioFileは中身で形式を判定するため、拡張子が.m4aのWAV等（FR-21）も読める。
+    nonisolated private static func writeCompactCopy(of source: URL, to destination: URL) throws {
+        let output = try AVAudioFile(forWriting: destination, settings: [
+            AVAudioFileTypeKey: kAudioFileM4AType,  // 拡張子のないファイル名でもm4aとして書き出す
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 16_000.0,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 32_000
+        ])
+        let reader = try AudioChunkReader(url: source)
+        guard let converter = AVAudioConverter(from: reader.format, to: output.processingFormat),
+              let buffer = AVAudioPCMBuffer(pcmFormat: output.processingFormat, frameCapacity: 32_768) else {
+            throw CloudTranscriptionError.requestPreparationFailed
+        }
+        converter.downmix = true
+
+        var status = AVAudioConverterOutputStatus.haveData
+        while status == .haveData {
+            try autoreleasepool {
+                var conversionError: NSError?
+                status = converter.convert(to: buffer, error: &conversionError) { _, inputStatus in
+                    reader.next(inputStatus)
+                }
+                if let error = reader.error ?? conversionError { throw error }
+                if buffer.frameLength > 0 { try output.write(from: buffer) }
+            }
+        }
+        guard status == .endOfStream else { throw CloudTranscriptionError.requestPreparationFailed }
     }
 
     // FR-21：共有で取り込んだ音声は中身がWAV等でも拡張子が.m4aになるため、先頭バイトで形式を判定する。
@@ -300,6 +352,39 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     private func handleFailure(recordingId: UUID, detail: String) {
         let context = PersistenceController.shared.viewContext
         updateStatus(.error, detail: detail, recordingId: recordingId, context: context)
+    }
+}
+
+// 長い録音を一度にメモリへ載せず、AVAudioConverterへ少しずつ渡す（FR-17）。
+// convertの呼び出し中に、同じスレッドからだけ使われる。
+private final class AudioChunkReader: @unchecked Sendable {
+    private let file: AVAudioFile
+    private let buffer: AVAudioPCMBuffer
+    private(set) var error: Error?
+    var format: AVAudioFormat { file.processingFormat }
+
+    init(url: URL) throws {
+        file = try AVAudioFile(forReading: url)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 32_768) else {
+            throw CloudTranscriptionError.requestPreparationFailed
+        }
+        self.buffer = buffer
+    }
+
+    func next(_ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        do {
+            if file.framePosition < file.length {
+                try file.read(into: buffer)
+                if buffer.frameLength > 0 {
+                    status.pointee = .haveData
+                    return buffer
+                }
+            }
+        } catch {
+            self.error = error
+        }
+        status.pointee = .endOfStream
+        return nil
     }
 }
 
