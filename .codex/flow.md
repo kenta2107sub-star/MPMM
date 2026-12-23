@@ -39,9 +39,9 @@ Pluginが利用できない場合だけ、`security-reviewer` へ専用のフォ
 
 | 役割 | モデル | 工数（effort） | 設定方法 |
 |---|---|---|---|
-| メインエージェント | `gpt-5.6-sol` | high | `.codex/config.toml` |
-| mock-builder・implementer・debugger・code-reviewer・security-reviewer | `gpt-5.6-sol` | high | `.codex/agents/*.toml` |
-| その他のサブエージェント | `gpt-5.6-terra` | high | `.codex/agents/*.toml` |
+| メインエージェント | `gpt-6.2-astra` | high | `.codex/config.toml` |
+| mock-builder・implementer・debugger・code-reviewer・security-reviewer | `gpt-6.2-sol` | high | `.codex/agents/*.toml` |
+| その他のサブエージェント | `gpt-6.2-sol` | high | `.codex/agents/*.toml` |
 
 ### サブエージェント一覧
 
@@ -56,7 +56,7 @@ Pluginが利用できない場合だけ、`security-reviewer` へ専用のフォ
 | tester | Phase 7 Step B（テスト） | testing-runner |
 | code-reviewer | Phase 7 Step D（コードレビュー） | code-reviewer |
 | security-reviewer | Phase 7 Step F（Codex Security利用不可時のフォールバック） | security-and-hardening |
-| debugger | Phase 7 Step C（FAIL修正）・随時のバグ修正 | debug-runner / debugging-approach |
+| debugger | Phase 7 Step C（FAIL修正）・随時のバグ修正 | debug-runner |
 | deployer | Phase 8（デプロイ） | deployment-runner |
 
 ### 委譲の原則
@@ -73,6 +73,15 @@ Pluginが利用できない場合だけ、`security-reviewer` へ専用のフォ
 5. メインは委譲結果の成果物を必ず自分で確認してから次に進む（サブエージェントの報告を鵜呑みにしない）
 6. デプロイ等の取り返しのつかない操作は、**メインがユーザーの明示承認を得てから**「ユーザー承認済み」と
    明記して委譲する（明記がない場合、deployer は実行直前で停止する）
+
+### 既存画面の変更とプレビュー
+
+既存アプリに画面を追加する場合やレイアウト・操作を変える場合は、関連設計の承認後、
+Phase 3〜4を変更画面と前後の遷移に絞って適用する。既存のデザイン方針とモックを使い、
+SwiftUIのプレビューまたはSimulatorで、変更する表示・操作をダミーデータで確かめる。
+提示前の検証結果と試せる手順を添え、ユーザーが確認した版・対象範囲をprogress.mdに記録して製品実装へ進む。
+誤字訂正や承認済みの表示・操作を復元する修正は、根拠を記録して通常の修正・検証へ進む。
+ユーザーが対象を指定してモックの省略を希望した場合も、製品の実操作確認は行う。
 
 ### ユーザー提示前の事前検証ゲート（実行可能成果物・全フェーズ共通）
 
@@ -96,7 +105,7 @@ Pluginが利用できない場合だけ、`security-reviewer` へ専用のフォ
 5. 利用可能な最も実環境に近い安全な環境で、画面を見るだけで終えず、クリック、タップ、入力、
    スクロール、画面遷移、コマンド実行、リクエスト送信等の該当操作を実行する。
    正常系に加えて空状態・入力エラー・失敗状態と、操作後の表示・状態・応答を確認する。
-   問題があれば `debugging-approach` と `debug-runner` で修正し、同じ確認を再実行する
+   問題があれば `debug-runner` で原因を確認して修正し、同じ確認を再実行する
 6. 実行環境、バージョン、操作シナリオ、期待結果、実測結果、コマンド、
    スクリーンショットまたはログ、未検証範囲を記録する
 
@@ -149,8 +158,8 @@ SwiftUIでは Build iOS Apps / XcodeBuildMCP を固定要件にしない。
 Push と PR の権限は次のとおり扱う：
 
 - main への Push、初回 Push、PR のマージは毎回ユーザー承認を得る
-- `codex/*` への Push と PR 作成は、Phase 0 で対象リポジトリを明示した継続許可が
-  `progress.md` に記録されている場合だけ再確認なしで実行できる
+- ローカルでの `codex/*` への Push と PR 作成は、対象リポジトリ・ブランチ・操作ごとの
+  継続許可が `progress.md` に記録されている範囲で行う。Cloudではcloud-task-template.mdの禁止事項に従う
 - 継続許可がない場合はローカルコミットまで行い、Push・PR 作成を保留してユーザーへ報告する
 - `git push --force` はブランチを問わず実行しない
 
@@ -169,12 +178,13 @@ Push と PR の権限は次のとおり扱う：
 5. ローカル Scheduled task の場合は専用 worktree を使い、Mac とデスクトップアプリを起動したままにする
 6. 状態変更を伴う無人作業は1リポジトリにつき同時に1件とし、`progress.md` の競合を防ぐ
 7. Codex Cloudでは`.codex/cloud-setup.md`が対象プロジェクト向けに更新済みで、
-   実測ランタイム、標準テスト、Git差分なしを確認したsmoke taskが成功している
+   実測ランタイム、指定の静的確認、Git差分なしを確認したsmoke taskが成功している
 
 無人作業の完了時は、テスト、README 更新判定、`progress.md` 更新、コミットの順で実施する。
 ローカルScheduled taskは、継続許可があれば`codex/*`へPushしてPRを作成する。
-Codex CloudはCloudが生成した作業ブランチからPRを作成する。
-どちらもmainへはマージせず、翌朝のレビューを待つ。
+Codex Cloudでの修正は作業ブランチ、開始SHA、取り込み対象の差分、検証結果を報告して終了する。
+ローカルで続行するときは主担当がCloudの差分と開始点を照合し、既存変更を保護して取り込む。
+未実施のビルド・XCTest・実機確認はStep Bで再開し、同期時はローカルの操作別許可を確認する。
 
 ### /clear の扱い（保険）
 
@@ -233,12 +243,14 @@ Codex が実行する `git commit` の直前に走り、ステージ済みファ
 すべての変更コミットで `progress.md` が同じコミットに含まれない場合は停止する。
 更新トリガー対象（`design/` 配下・依存ロックファイル・環境設定・セットアップファイル等）が
 ステージ済みなのに README.md が同じコミットへ含まれない場合、コミットを停止する。
-正確な判定ができない `git commit -a`、pathspec、`--only`、`--include` は使用せず、
+正確な判定ができない `git commit -a`、pathspec、`--only`、`--include` は使用しない。
+短縮オプションをまとめた場合（例：`-am`）も同様に扱う。
 対象を `git add` で明示的にステージしてからコミットする。
 コミットはプロジェクトルートから単独で実行し、`cd`との連結、`bash -c`、複数コミットの連結、
 `--git-dir`、`--work-tree`を使用しない。
 
-`progress.md` の「READMEドリフト検出」が`無効`の Phase 0〜7 では hook は停止させない。
+READMEの有無と更新対象はコミット予定の内容で判定する。ステージ済み一覧を取得できなければ停止する。
+`progress.md` の「READMEドリフト検出」が`無効`の間も、変更コミットには進捗を含める。
 Phase 8 の初回 README 作成コミットで同項目を`有効`へ変更し、以降の更新漏れを検出する。
 この hook は Codex の Bash 操作に対する補助ゲートであり、GUIやCodex以外のGit操作は対象外となる。
 人がGUI等からコミットする場合も、同じ更新トリガー表を手動確認する。
@@ -452,7 +464,7 @@ Step 4：調査結果をユーザーに報告
   - 環境変数とSecretsを分ける。Secretsはsetup script専用とし、値はファイルやログへ書かない
   - Agent internet accessは原則Offとし、必要な場合だけ許可先と理由を記録する
   - 設定保存後に画面を再確認し、変更禁止のsmoke taskを実行する
-  - task内で実測ランタイム、標準lint・typecheck・test・buildの該当コマンド、
+  - task内で実測ランタイム、cloud-setup.mdに指定した静的確認、
     `git status --short --branch`、`git diff --exit-code`を確認する
   - UI選択値と実測値が異なる場合は両方を記録する。
     テストへ影響する不一致は解消するまで`Cloud検証済み`にしない
@@ -484,9 +496,8 @@ Step 4：調査結果をユーザーに報告
 
 ## Phase 3：モック実装
 
-> **【事前確認】** Web UI が存在しないプロジェクト（Slack Bot / REST API / CLI のみ）は
-> Phase 3・4 をスキップして Phase 5 へ進む。
-> Chrome Extension の場合は popup / options page を SCR（画面）として扱ってモックを作成する。
+> MPMMはSwiftUIの画面が対象。既存画面の改修では「既存画面の変更とプレビュー」に従い、
+> Step 3-0は未確定の表示・操作だけを確認する。Phase 4の完成条件も今回の対象画面に適用する。
 
 > **【担当】** Step 3-0（デザインヒアリング）＝ メイン ／ Step 3-1（モック実装）＝ `mock-builder` に委譲 ／
 > Step 3-2（事前検証ゲートとユーザー提示）＝ メイン
@@ -505,7 +516,7 @@ Step 3-0：デザインヒアリング（メイン。委譲前に必ず実施）
        Phase 1 で researcher が調査した「同分野アプリのUI定番パターン」（実在アプリ名つき）が
        あれば、それを脱却対象の材料として使う
 
-  1. `ui-ux-pro-max` から候補を引き、
+  1. 新規画面または全体方針を決めるときは、capabilities.mdに沿って `ui-ux-pro-max` から対象に合う候補を引き、
      以下の軸ごとに2〜4案を**まとめて**提示する（1問ずつ聞かない）：
      - デザインスタイル（例：ミニマル／グラスモーフィズム／ボールドタイポグラフィ 等）。
        **無難な案だけで揃えず、既存アプリにない革新的・実験的な案を必ず1つ以上含めること**
@@ -555,7 +566,7 @@ mock-builder に委譲する（mock-frontend-design スキルを使用）。
     xcodebuild でビルド成功 等。「作った」ではなく確認可能な条件にする）
   - 最終レポートにデザインコンセプト・独自性の内訳・自己評価を含めること（mock-builder 定義の規定どおり）
 
-参照ファイル：design/requirements.md / design/architecture.md / design/basic_design.md
+参照ファイル：design/MPMM_requirements.md / design/MPMM_architecture.md / design/MPMM_basic_design.md
 
 【外部リダイレクト操作の扱い】
   Stripe Checkout・OAuth 等の外部サービスへのリダイレクトがコア操作の場合、
@@ -563,7 +574,7 @@ mock-builder に委譲する（mock-frontend-design スキルを使用）。
   実際の遷移先画面はモックの対象外とする。
 
 【デザインスキルの使い分け（見た目もこの段階で仕上げる）】
-  Web・モバイルともに `ui-ux-pro-max` を使う。
+  UIを変更するときだけ、capabilities.mdの使い分けで `ui-ux-pro-max` を使う。局所修正では関連する条件だけ確認し、承認済みのモックやデザイン方針を作り直さない。
   写真・イラスト・テクスチャ等のビットマップ素材が必要なら `imagegen` を使う。
   モックの見た目を最低限で済ませると本実装にそのまま持ち越されるため、
   コンポーネント設計・デザイントークン・配色・タイポグラフィをこの段階で作り込む。
@@ -599,7 +610,7 @@ Step 3-2：事前検証ゲートとユーザー提示（メイン）
   C（機能追加・変更）   → requirements.md → basic_design.md の順に更新
   D（大幅変更）         → ユーザーに確認してから設計を見直す
 
-完成条件（全項目満たしたら Phase 5 へ）：
+完成条件（新規開発はPhase 5へ。既存アプリの改修は、対象の承認を記録して元の工程の実装手順へ戻る）：
   □ 全SCR-IDの画面が実装されている
   □ 全操作・空状態・エラー状態が動作する
   □ プロジェクトタイプに対応する実行環境でレイアウト・操作を確認している
@@ -615,7 +626,7 @@ Step 3-2：事前検証ゲートとユーザー提示（メイン）
 
 ```
 detailed-designer に委譲する（detailed-design-writer スキルを使用）。
-インプット：design/requirements.md / design/architecture.md / design/basic_design.md
+インプット：design/MPMM_requirements.md / design/MPMM_architecture.md / design/MPMM_basic_design.md
            ／モックコード（Phase 3 を実施した場合のみ）
 
 【現行仕様を確認する】
@@ -726,14 +737,14 @@ setup.md は Phase 2 で作成しており、外部サービスの仕様・料�
 ```
 implementer サブエージェントに委譲する（implementation-runner スキルを使用）。
 委譲プロンプトに対象FR・確定済みの決定事項を明記する。
-参照ファイル：design/requirements.md / design/architecture.md / design/detailed_design.md
+参照ファイル：design/MPMM_requirements.md / design/MPMM_architecture.md / design/MPMM_detailed_design.md
 
 implementer が「要確認事項」を返した場合（仕様の不明・曖昧・矛盾で停止した場合）は、
 メインがユーザーに確認し、回答を添えて再委譲する。
 
 【仕様・型・セキュリティを確認する】
   外部ライブラリは公式ドキュメントを確認する。
-  TypeScript は `tsc`、lint、テストを実行する。
+  共有コードは影響するターゲットでビルドし、対象のXCTestを実行する。
   認証・入力・秘密情報を扱う場合は `security-and-hardening` を使用する。
 
 【CLI ツール / パッケージの場合の動作確認】
@@ -756,6 +767,10 @@ implementer が「要確認事項」を返した場合（仕様の不明・曖�
 
 ### Step B：テスト（tester に委譲）
 
+- 実機確認を依頼するときは、主担当が対象アプリとビルドを冒頭に1回だけ示す。同じビルドで互いの操作・結果に依存しない項目は、番号付きの「操作 → 期待結果」にまとめて一度に案内する。
+  返信例は「①OK、②NG（表示されない）、③未実施」。ユーザーの報告は番号ごとに記録し、部分回答なら未回答・未実施の番号、または不具合の切り分けに必要な番号だけを次に扱う。
+  前項の結果で手順が変わる場合や、別ビルド・新しい権限が必要な項目は分ける。署名・Apple Developer Portalへの登録・端末導入に必要な承認と照合は従来の手順に従い、実機確認への返信を承認として扱わない。
+
 ```
 tester サブエージェントに委譲する（testing-runner スキルを使用）。
 自動テストに加えて、全フェーズ共通の「ユーザー提示前の事前検証ゲート」と同じ基準で
@@ -766,71 +781,8 @@ tester サブエージェントに委譲する（testing-runner スキルを使�
  結果を test_report.md に書き出してください。
  PASS / FAIL / LIMITED / BLOCKED で総合判定し、PASS以外は原因と未検証範囲も含めてください。」
 
-以下のルールは tester が守る（tester の定義にも記載済み。委譲時に特記事項があれば添える）：
-
-【実行環境のルール（毎回・全プロジェクト共通）】
-  テストは venv の activate や特定シェルの PATH に依存しない形で実行・確認する。
-  architecture.md の実行コマンド規約（例：./.venv/bin/pytest）をクリーンなシェルから
-  直接実行して全件PASSを確認すること。CLIをサブプロセス起動するテストは、PATH上の
-  コマンド名ではなく sys.executable -m 等の絶対解決で起動する。
-  （activate済み環境でしか通らないテストは「PASS」とみなさない）
-
-【実操作テスト（毎回・全プロジェクト共通）】
-  requirements / setup / basic_design / detailed_design から、主要導線と正常・空・不正入力・
-  失敗状態の実操作シナリオを作り、操作後の状態・表示・応答が期待結果と一致するか確認する。
-  全UI部品の総当たりは不要とする。
-
-  Webアプリ：
-    アプリ内ブラウザを使い、デスクトップ幅と375px幅でクリック、入力、スクロール、
-    画面遷移、モーダル・ダイアログを操作する。状態変化、表示崩れ、コンソール、
-    操作前後のスクリーンショットを確認する。
-
-  Chrome Extension：
-    テスト用ブラウザプロファイルで popup / options を操作する。
-    通常ページとして確認できる画面はアプリ内ブラウザも使用する。
-
-  React Native / Flutter / SwiftUI / デスクトップアプリ：
-    現在のPCで利用可能かつ公式対応するプレビュー、エミュレータ、シミュレータ、実機、
-    ローカル実行環境のうち最も適切な環境で、タップまたはクリック、入力、スクロール、
-    画面遷移、ダイアログを操作する。状態変化、崩れ、ログ、スクリーンショットを確認する。
-
-  API / Webhook / Bot：
-    ローカルまたは隔離したテスト環境で、正常・空・不正入力と失敗条件のリクエストまたは
-    メッセージを送り、ステータス、応答、状態変化、ログを確認する。
-
-  CLI / パッケージ：
-    クリーンなシェルと一時ディレクトリで、正常・空・不正引数と失敗条件を実行し、
-    終了コード、標準出力、標準エラー、生成ファイルを確認する。
-
-  表示、起動、自動テスト、静的検証だけでは実操作テストを PASS にしない。
-  test_report.md に対象環境、操作、期待結果、実測結果、判定、スクリーンショットまたはログを記録する。
-
-【テスト環境の確認（初回のみ）】
-  E2Eテスト・統合テストを実施する前に、以下を確認する。
-
-  外部サービス連携があるプロジェクトの場合：
-    - テスト用アカウント・トークンが準備済みか確認する
-    例：Slack Bot → テスト用 Workspace・テスト用 Bot Token
-        外部API連携 → サンドボックス環境・テスト用 APIキー
-    未準備の場合は setup.md のチェックリストを確認してセットアップしてから実施する。
-
-  Webhook を持つプロジェクトの場合：
-    - ローカルでの Webhook 受信ツールが準備済みか確認する
-    （例：Stripe → Stripe CLI `stripe listen` / その他 → ngrok 等）
-
-  外部 LLM API を使うプロジェクトの場合：
-    - テスト時は実 API を叩かず jest.mock / unittest.mock 等でモック化する
-    - モック困難な E2E だけ実 API を使用する。使用モデルと料金は実行直前に公式情報で確認する
-    - テスト用の API キーに使用上限を設定しておくことを推奨する
-
-  DBを使うプロジェクトの場合：
-    - テスト用 DATABASE_URL が .env.test または .env.local に設定されているか確認する
-    - テスト実行前にテスト用DBをリセットする
-      ORM 使用時の例：
-        Prisma → `npx prisma migrate reset --force`
-        Alembic → `alembic downgrade base && alembic upgrade head`
-      ファイルDB（SQLite）の場合：
-        本番ファイルと別の一時DBを使う。既存ファイルの削除が必要ならユーザー承認を得る
+MPMMの検証環境と証拠は .codex/quality-rules.md「MPMMの検証経路」に従う。
+ビルド・XCTestのコマンドと実機が必要な項目はAGENTS.md「MPMM固有の確認」を参照する。
 ```
 
 ### Step C：テスト結果の判定（メイン）
@@ -844,8 +796,8 @@ FAIL → debugger サブエージェントに委譲して修正（test_report.md
        debugger は再発防止テストを追加してから修正する＝定義に規定済み）
        → progress.md のブロッカーを更新 → Step B へ戻る
 
-LIMITED → 未検証項目、理由、代替確認、必要な実行環境をユーザーに報告してPhase 7を停止する。
-          必要な環境を準備して未検証項目を実行するまで、Step C.5以降へ進めない
+LIMITED → 未検証項目と理由、代替確認、再開条件をprogress.mdに記録する。
+          結果に依存しないレビュー・調査は先行できる。未実施のテストはStep Bで再開する。
 
 BLOCKED → 原因を分類する。実装の問題なら debugger に委譲する。
           環境不足または安全に実行できないことが原因なら、必要な対応をユーザーに報告してPhase 7を停止する。
@@ -876,11 +828,13 @@ progress.md のループ回数を確認する。
 
 ### Step D：コードレビュー（code-reviewer に委譲）
 
+SwiftUIの変更は、正式レビューに入る前にcapabilities.mdの `swiftui-pro` の条件を確認する。これは変更箇所の確認用で、正式な `code-reviewer` や製品ビルド・実機検証の代替ではない。
+
 ```
 code-reviewer サブエージェントに委譲する。委譲プロンプト例：
 
 「code-reviewerスキルを使って実装コードをレビューしてください。
- 参照ファイル：design/requirements.md / design/architecture.md / design/detailed_design.md
+ 参照ファイル：design/MPMM_requirements.md / design/MPMM_architecture.md / design/MPMM_detailed_design.md
  レビュー対象：src/ または app/ 以下の全実装ファイル
  UIありのプロジェクトでは、モック（src-mock/）とデザイン方針に対する
  ビジュアル忠実度（見た目・演出の劣化がないか）も観点に含めてください。
@@ -897,8 +851,8 @@ code-reviewer サブエージェントに委譲する。委譲プロンプト例
 cat code_review_report.md で結果を確認する。
 progress.md のループ回数・レビュー結果を更新する。
 
-🔴あり → implementer に委譲して修正 → Step B へ戻る
-        （code-reviewer が自動修正済みの場合は Step B へ直接戻ってよい）
+🔴あり → 主担当が根拠と承認済み範囲を確認 → implementer が修正 → Step B で再テスト
+        対象や仕様を変える指摘は理由を示してユーザー判断へ。再テスト後に指摘の解消を確認する
 🟡あり → ユーザーに提示 → YES なら implementer に委譲して修正 → Step B へ / NO なら次へ
 🔴ゼロ・🟡確認済み → Step F へ
 ```
@@ -962,6 +916,7 @@ progress.md のセキュリティ結果とループ履歴を更新する。
   - 保留する場合は理由をprogress.mdの「直近の決定事項」に記録する
 
 要修正ゼロ・要判断確認済み：
+  - 必要なテストの全PASSとコードレビューの必須修正ゼロを確認する。未検証項目があればStep Bへ戻る
   - progress.md の現在のフェーズを「Phase 8」に更新する
   - Phase 8へ進む
 
@@ -987,7 +942,7 @@ Step B → D → E → F の順で再確認し、修正による回帰とFinding
     （前回デプロイ以降に変わった設計書のセクションを反映。ゼロから作り直さない）
   - 初回作成時は progress.md の「READMEドリフト検出」を `有効` へ変更し、READMEと同じコミットへ含める
   使用スキル：readme-writer → humanizer-ja の順に必ず両方通す
-  参照ファイル：design/requirements.md / design/architecture.md / design/setup.md / design/business.md
+  参照ファイル：design/MPMM_requirements.md / design/MPMM_architecture.md / design/MPMM_setup.md（事業設計書がある場合は併読）
   完成後はメインがユーザーに提示して確認を取る（絶対ルール3）。
 
 architecture.md のホスティングセクションからデプロイ形態を確認して実施する。
@@ -1085,11 +1040,13 @@ architecture.md のホスティングセクションからデプロイ形態を�
 
 ```
 1. 依頼の整理・変更カテゴリの確定（メイン）
-2. 設計書の更新 → ユーザー承認（design-writer に委譲。絶対ルール1・3）
+2. 仕様・設計が変わる場合は関連設計書の更新 → ユーザー承認（design-writer に委譲。絶対ルール1・3）
      該当する writer 系スキル（requirements-writer 等）で既存ファイルへの追記・部分修正として行う
      （ゼロから作り直さない。既存のFR番号・ERR番号は変えない）
+   画面の新設・表示・操作の変更時は「既存画面の変更とプレビュー」を適用する。
 3. 実装（implementer / バグ修正は debugger に委譲）
-4. テスト（tester に委譲）
+4. テスト（tester に委譲）。Phase 7 Step B〜Cの判定を使う。必要な実機確認が残る場合は
+   未検証項目と再開条件を記録し、確認後に完了・同期へ進む。独立したレビューは先行できる。
 5. セキュリティレビューの要否判定と実施 ★判定は省略不可
      次のいずれかに該当すれば、Phase 7 Step F〜Gを変更範囲に対して実施する：
      - 認証・認可・セッション・権限の変更
@@ -1115,7 +1072,7 @@ architecture.md のホスティングセクションからデプロイ形態を�
      - README ドリフト検出 hook の警告が出たら 6 に戻る
      - main への Push はユーザー承認を得る
      - ローカルの夜間作業は`codex/*`にコミットする。
-       Cloud作業はCloud内部の作業ブランチを記録し、継続許可がある場合だけPR作成まで行う
+       Cloud作業はCloud内部の作業ブランチと結果を報告する。CloudからのPush・PR作成は禁止
 ```
 
 個々のタスクは「フェーズ開始」でも「設計書完成」でもないため見落としやすい。

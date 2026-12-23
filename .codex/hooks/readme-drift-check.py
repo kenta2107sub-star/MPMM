@@ -19,7 +19,9 @@ TRIGGER = re.compile(
     r"manifest\.json|Dockerfile(?:\..*)?|(?:docker-)?compose[^/]*\.ya?ml|"
     r"\.devcontainer/.*|scripts/(?:setup|bootstrap)[^/]*|Makefile)$"
 )
-DRIFT_ENABLED = re.compile(r"^READMEドリフト検出：`有効`\s*$", re.MULTILINE)
+DRIFT_ENABLED = re.compile(
+    r"^READMEドリフト検出：`有効`(?:[ \t]*（[^\r\n]*）)?[ \t]*$", re.MULTILINE
+)
 UNSAFE_COMMIT_FLAGS = {"-a", "--all", "-o", "--only", "-i", "--include"}
 COMMIT_OPTIONS_WITH_VALUE = {
     "-m",
@@ -34,8 +36,6 @@ COMMIT_OPTIONS_WITH_VALUE = {
     "-C",
     "--fixup",
     "--squash",
-    "-S",
-    "--gpg-sign",
 }
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -51,7 +51,7 @@ def git_paths(cwd: Path, *args: str) -> set[str]:
         check=False,
     )
     if result.returncode != 0:
-        return set()
+        raise RuntimeError("ステージ済みの変更一覧を読み取れません。Gitの状態を確認してください。")
     return {path for path in result.stdout.split("\0") if path}
 
 
@@ -150,16 +150,25 @@ def unsafe_commit_mode(args: list[str]) -> str | None:
             return current
         if current == "--":
             return "pathspec"
-        if current in COMMIT_OPTIONS_WITH_VALUE:
-            cursor += 2
-            continue
-        if current.startswith(("-m", "-F", "-S")) and len(current) > 2:
+        if current.startswith("--"):
+            if current in COMMIT_OPTIONS_WITH_VALUE:
+                cursor += 1
             cursor += 1
             continue
-        if current.startswith("-"):
-            cursor += 1
-            continue
-        return "pathspec"
+        if not current.startswith("-") or current == "-":
+            return "pathspec"
+
+        for offset, flag in enumerate(current[1:], start=2):
+            option = f"-{flag}"
+            if option in UNSAFE_COMMIT_FLAGS:
+                return option
+            if option == "-S":
+                break  # Git accepts an optional signing key only when attached.
+            if option in COMMIT_OPTIONS_WITH_VALUE:
+                if offset == len(current):
+                    cursor += 1
+                break
+        cursor += 1
     return None
 
 
@@ -230,9 +239,11 @@ def main() -> None:
         )
         return
 
-    changed = git_paths(
-        root, "diff", "--cached", "--name-only", "--diff-filter=ACMRD"
-    )
+    try:
+        changed = git_paths(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRD")
+    except RuntimeError as error:
+        deny(str(error))
+        return
     if changed and "progress.md" not in changed:
         deny(
             "progress.mdがコミット対象に含まれていません。\n\n"
@@ -258,9 +269,9 @@ def main() -> None:
     if not staged_enabled:
         return
 
-    if not (root / "README.md").is_file():
+    if git_text(root, ":README.md") is None:
         deny(
-            "READMEドリフト検出が有効ですが、README.mdが存在しません。\n"
+            "READMEドリフト検出が有効ですが、ステージ済みREADME.mdを読み取れません。\n"
             "progress.mdの状態とPhase 8のREADME作成手順を確認してください。"
         )
         return

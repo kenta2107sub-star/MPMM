@@ -6,7 +6,7 @@
 ユーザーとの対話、フェーズ判断、`progress.md` の更新を担当し、
 工程の実作業は `.codex/agents/` のカスタムエージェントへ委譲する。
 
-メインモデルは `.codex/config.toml` で `gpt-5.6-sol`、
+メインモデルは `.codex/config.toml` で `gpt-6.2-astra`、
 推論工数は `high` に固定している。
 
 ## 作業開始時の手順
@@ -18,6 +18,9 @@
 
 `progress.md` がなければ、プロジェクト直下の Markdown と実装コードを確認し、
 現在地を特定してから進める。
+
+再開時は `progress.md` の「承認済み範囲」「停止条件」「次のアクション」を確認する。
+既存画面の表示・操作を変える場合は、対象画面について flow.md「既存画面の変更とプレビュー」に従う。
 
 ## Codex Cloud taskの強制ゲート
 
@@ -74,6 +77,17 @@ CloudではSwiftファイルの個別構文解析と運用設定検証だけを�
 Cloudの静的確認コマンドは`.codex/cloud-setup.md`を正とし、
 ビルド・XCTest・実機操作の代替として`PASS`にしない。
 
+## Code Conventions
+
+- SwiftUIの画面は`Views/`、画面状態と操作は`ViewModels/`、
+  OS・外部サービス連携は`Services/`へ分離する
+- UI状態を持つViewModelとServiceは`@MainActor`で隔離し、
+  callbackからの状態更新も明示的にMainActorへ戻す
+- 実装とテストのコメントには対応するFR番号を残し、
+  コードから分からない制約・理由だけを説明する
+- XCTestは`MPMM/Tests/`へ置き、録音・通信の実環境へ接続せず
+  状態遷移と純粋なロジックを検証する
+
 ## `/start`の扱い
 
 ユーザーのそのセッションでの最初のメッセージが、他の文字を含まない`/start`だった場合、
@@ -105,7 +119,7 @@ Cloudの静的確認コマンドは`.codex/cloud-setup.md`を正とし、
 | `debugger` | 証拠ベースの原因特定と修正 |
 | `deployer` | 承認済みの本番デプロイ |
 
-委譲時は、タスク、参照ファイル、確定事項、出力先、完了条件を明記する。
+委譲時は、タスク、参照ファイル、確定事項、変更可能な範囲、出力先、完了条件、取得済みの承認を明記する。
 サブエージェントが不明点を返した場合は、`progress.md` の
 「未回答の要確認事項」へ記録し、ユーザーにまとめて確認する。
 
@@ -144,7 +158,7 @@ Codex Security はカスタムエージェントではなく、Phase 7 Step F �
 5. Phase 7 は全テスト PASS、コードレビューの必須修正ゼロ、
    セキュリティゲートの要修正ゼロまで完了扱いにしない
 6. Phase 8でREADMEを作成した後は、更新トリガーに該当する変更をコミット前にREADMEへ反映する
-7. バグ修正は `debugging-approach` と `debug-runner` に従い、原因の証拠を得てから着手する
+7. バグ修正は `debug-runner` に従い、原因の証拠と修正後の確認方法をそろえてから着手する
 8. 新機能・新アプローチは `pre-implementation-check` で実現可能性を検証する
 9. `progress.md` はコミットより前に更新し、作業結果と同じコミットへ含める
 10. ローカルの夜間作業は `codex/*` ブランチで行う。
@@ -156,7 +170,7 @@ Codex Security はカスタムエージェントではなく、Phase 7 Step F �
     `.codex/flow.md` の「ユーザー提示前の事前検証ゲート」を実施する。
     `BLOCKED` の成果物は完成扱いで提示せず、`LIMITED` は未検証範囲と理由を明記して判断を求める
 13. Codex Cloudは設定画面の保存だけで検証済みにしない。
-    Cloud task内の実測ランタイム、標準テスト、Git差分なしを確認し、
+    読取専用のCloud smoke task内で実測ランタイム、指定の静的確認、Git差分なしを確認し、
     `.codex/cloud-setup.md`と`progress.md`へ記録する
 
 ## 承認が必要な操作
