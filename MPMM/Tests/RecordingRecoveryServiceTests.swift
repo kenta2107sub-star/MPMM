@@ -1,6 +1,7 @@
 import XCTest
 import CoreData
 import AVFoundation
+import UIKit
 @testable import MPMM
 
 final class PendingImportServiceTests: XCTestCase {
@@ -281,6 +282,61 @@ final class RecordingRecoveryServiceTests: XCTestCase {
         await RecordingRecoveryService.recoverStuckStatuses(context: context)
 
         XCTAssertEqual(recording.statusEnum, .transcribed)
+    }
+
+    func testRecoverInterrupted_keepsReadableAudioAndMarksTheRest() throws {
+        // FR-15：録音中にアプリが終了した行。閉じてあるm4a、書き込みの途中で切れたm4a、ファイルなしの3通り。
+        let closed = makeRecording(status: .recording)
+        let truncated = makeRecording(status: .recording)
+        let missing = makeRecording(status: .recording)
+        let closedURL = recordingsDirectory.appendingPathComponent("\(try XCTUnwrap(closed.id).uuidString).m4a")
+        let truncatedURL = recordingsDirectory.appendingPathComponent("\(try XCTUnwrap(truncated.id).uuidString).m4a")
+        try writeAAC(to: closedURL, seconds: 2, copyBeforeClosing: truncatedURL)
+        closed.filePath = closedURL.path
+        truncated.filePath = truncatedURL.path
+        missing.filePath = recordingsDirectory.appendingPathComponent("missing.m4a").path
+        try context.save()
+        let truncatedData = try Data(contentsOf: truncatedURL)
+        XCTAssertFalse(truncatedData.isEmpty)
+
+        RecordingRecoveryService.recoverInterruptedRecordings(in: context)
+
+        XCTAssertEqual(closed.statusEnum, .idle)
+        XCTAssertEqual(closed.duration, 2, accuracy: 0.2)
+        XCTAssertNil(closed.lastErrorDetail)
+        for recording in [truncated, missing] {
+            XCTAssertEqual(recording.statusEnum, .error)
+            XCTAssertEqual(recording.duration, 0)
+            XCTAssertEqual(recording.lastErrorDetail, "録音中にアプリが終了したため、音声を読み込めませんでした。")
+        }
+        // 読めない音声も自動では消さない。
+        XCTAssertEqual(try Data(contentsOf: truncatedURL), truncatedData)
+        XCTAssertFalse(context.hasChanges)
+    }
+
+    func testRecoverInterrupted_otherStatuses_areUntouched() throws {
+        let statuses: [RecordingStatus] = [.idle, .transcribing, .transcribed, .summarizing, .summarized, .error]
+        let recordings = statuses.map { makeRecording(status: $0) }
+        recordings.forEach { $0.duration = 42 }
+        try context.save()
+
+        RecordingRecoveryService.recoverInterruptedRecordings(in: context)
+
+        XCTAssertEqual(recordings.map(\.statusEnum), statuses)
+        XCTAssertEqual(recordings.map(\.duration), statuses.map { _ in 42 })
+    }
+
+    // copyBeforeClosing：録音中にアプリが落ちたときと同じ、閉じる前のファイルの写し。
+    private func writeAAC(to url: URL, seconds: Int, copyBeforeClosing: URL) throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
+        buffer.frameLength = buffer.frameCapacity
+        try XCTUnwrap(buffer.floatChannelData?[0]).update(repeating: 0, count: Int(buffer.frameLength))
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100.0, AVNumberOfChannelsKey: 1
+        ])
+        for _ in 0..<seconds { try file.write(from: buffer) }
+        try FileManager.default.copyItem(at: url, to: copyBeforeClosing)
     }
 
     func testDelete_removesAllAssociatedRowsAndAudio() throws {
@@ -933,13 +989,14 @@ final class RecordingControlTests: XCTestCase {
 // FR-02 エラー②：マイクを使わず、録音部品と通知を差し替えて中断を再現する。
 private final class StubRecorder: AVAudioRecorder {
     var time: Double = 0
+    private(set) var stopCount = 0
     private var active = false
 
     override var currentTime: TimeInterval { time }
     override var isRecording: Bool { active }
     override func record() -> Bool { active = true; return true }
     override func pause() { active = false }
-    override func stop() { active = false }
+    override func stop() { active = false; stopCount += 1 }
     override func updateMeters() {}
     override func averagePower(forChannel channelNumber: Int) -> Float { -60 }
 
@@ -1077,6 +1134,18 @@ final class RecordingInterruptionTests: XCTestCase {
         XCTAssertNil(service.interruptedRecordingId)
         XCTAssertTrue(viewModel.isRecording)
         XCTAssertNil(viewModel.error)
+        await viewModel.stopRecording(context: persistence.viewContext, presentMethodChoice: false)
+    }
+
+    func testAppTermination_closesAudioFileImmediately() async throws {
+        let service = try makeService(readableSeconds: 1)
+        let viewModel = try await start(service)
+        XCTAssertEqual(service.stub.stopCount, 0)
+
+        // FR-02・FR-15：通知から戻るとプロセスが終わるため、その場で閉じる。
+        NotificationCenter.default.post(name: UIApplication.willTerminateNotification, object: nil)
+
+        XCTAssertEqual(service.stub.stopCount, 1)
         await viewModel.stopRecording(context: persistence.viewContext, presentMethodChoice: false)
     }
 

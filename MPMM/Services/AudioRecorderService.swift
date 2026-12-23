@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import CoreData
+import UIKit
 
 enum AudioRecorderError: Error {
     case permissionDenied
@@ -27,6 +28,7 @@ class AudioRecorderService: NSObject, ObservableObject {
     private var recordedTime: Double = 0
     private(set) var currentRecordingId: UUID?
     private var sessionObserver: AnyCancellable?
+    private var terminationObserver: AnyCancellable?
 
     // アプリではsharedだけを使う。テストは録音部品を差し替えたサブクラスを作る。
     override init() {
@@ -39,6 +41,13 @@ class AudioRecorderService: NSObject, ObservableObject {
             .sink { [weak self] _ in
                 guard let self, self.recorder != nil else { return }
                 self.interruptedRecordingId = self.currentRecordingId
+            }
+        // FR-02・FR-15：m4aは閉じるまで読めない。通知から戻るとプロセスが終わるため、後回しにせずここで閉じる。
+        // 「録音中」の行は、次回起動時にRecordingRecoveryServiceが直す。
+        terminationObserver = NotificationCenter.default
+            .publisher(for: UIApplication.willTerminateNotification)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.recorder?.stop() }
             }
     }
 

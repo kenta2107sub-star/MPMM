@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 import CoreData
 
 // MARK: - 中断された処理の復旧
@@ -44,5 +44,34 @@ enum RecordingRecoveryService {
             }
             try? context.save()
         }
+    }
+
+    // FR-15：録音中にアプリが終了すると停止処理（FR-02）を通らず、"recording" のまま残る。
+    // いま録音中のものを中断と誤認しないよう、新しい録音を受け付ける前（MPMMApp.init）に同期で呼ぶ。
+    static func recoverInterruptedRecordings(in context: NSManagedObjectContext) {
+        context.performAndWait {
+            let req = NSFetchRequest<Recording>(entityName: "Recording")
+            req.predicate = NSPredicate(format: "status == %@", RecordingStatus.recording.rawValue)
+            guard let interrupted = try? context.fetch(req), !interrupted.isEmpty else { return }
+
+            for recording in interrupted {
+                let duration = readableDuration(atPath: recording.audioFilePath)
+                if duration > 0 {
+                    recording.duration = duration
+                    recording.status = RecordingStatus.idle.rawValue
+                } else {
+                    // 行と音声ファイルは消さず、不要かどうかはユーザーに任せる。
+                    recording.status = RecordingStatus.error.rawValue
+                    recording.lastErrorDetail = "録音中にアプリが終了したため、音声を読み込めませんでした。"
+                }
+            }
+            try? context.save()
+        }
+    }
+
+    // 閉じられていないm4aは開けないため、0を返す。
+    private static func readableDuration(atPath path: String?) -> Double {
+        guard let path, let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)) else { return 0 }
+        return Double(file.length) / file.fileFormat.sampleRate
     }
 }

@@ -282,9 +282,9 @@ struct RecordingDetailView: View {
             // FR-18の起動時遅延実行など、このViewModelの呼び出しを経由せずに
             // Core Data上のstatusだけが"error"になったケースを拾うフォールバック。
             // これがないと「文字起こしが未実行です」という誤った表示になってしまう（FR-17 表示（異常系）参照）。
-            errorBanner(message: recording.lastErrorDetail ?? "文字起こしに失敗しました。もう一度試してください。") {
-                viewModel.presentMethodSheet()
-            }
+            // FR-15 エラー①：音声を読めない録音（0秒）は、再試行しても成功しない。
+            errorBanner(message: recording.lastErrorDetail ?? "文字起こしに失敗しました。もう一度試してください。",
+                        retryAction: recording.duration > 0 ? { viewModel.presentMethodSheet() } : nil)
         } else if let text = transcription?.text, !text.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 if transcription?.isEdited == true {

@@ -25,6 +25,8 @@ struct MPMMApp: App {
         MPMMTheme.applyGlobalAppearance()
         // FR-12：新しい録音を受け付ける前に、前回中断された削除を再開する。
         PendingRecordingDeletions().recover(in: persistenceController.viewContext)
+        // FR-15：同じく録音を受け付ける前に、録音中のまま終了した行を復旧する。
+        RecordingRecoveryService.recoverInterruptedRecordings(in: persistenceController.viewContext)
         RecordingSyncService.shared.activateSession()  // Apple Watchからのファイル転送受信を有効化（FR-20）
     }
 

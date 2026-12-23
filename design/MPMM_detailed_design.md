@@ -1856,6 +1856,7 @@ enum TranscriptionMethod {
 
 ウィジェット起動の通知には `@State` Bindingではなく `NotificationCenter` 経由のpub/sub方式（`.mpmmStartRecording`）を採用している。`ContentView` を経由せず `RecordingListView` が直接 `onReceive` で購読するため、Binding経由でのバケツリレーが不要になる（`Core/Notifications.swift` 参照）。
 `init()` では `MPMMTheme.applyGlobalAppearance()`（グローバル外観）と `RecordingSyncService.shared.activateSession()`（Apple Watchからのファイル転送受信を有効化・FR-20・保留中）を呼び出す。
+`init()` では `RecordingRecoveryService.recoverInterruptedRecordings(in:)`（FR-15）も呼び、録音中にアプリが終了した行を復旧する。`task { }` で呼ぶと、先に始まった新しい録音を中断と誤認するおそれがあるため、録音を受け付ける前の `init()` で同期的に実行する。
 
 `task { }` はWhisperKit初期化より前に、以下の順で復旧・取り込み処理を実行する。
 
@@ -1908,6 +1909,8 @@ struct MPMMApp: App {
 
     init() {
         MPMMTheme.applyGlobalAppearance()
+        // FR-15：新しい録音を受け付ける前に、録音中のまま終了した行を復旧する
+        RecordingRecoveryService.recoverInterruptedRecordings(in: persistenceController.viewContext)
         RecordingSyncService.shared.activateSession()  // Apple Watchからのファイル転送受信を有効化（FR-20）
     }
 
@@ -2031,9 +2034,9 @@ FR-17（クラウド文字起こし）はbackground URLSessionのデリゲート
 ```swift
 // 文字起こしタブ側（要約タブも同じ形）
 } else if recording.statusEnum == .error, transcription?.text?.isEmpty != false {
-    errorBanner(message: recording.lastErrorDetail ?? "文字起こしに失敗しました。もう一度試してください。") {
-        viewModel.presentMethodSheet()
-    }
+    // FR-15 エラー①：音声を読めない録音（0秒）は、再試行しても成功しない
+    errorBanner(message: recording.lastErrorDetail ?? "文字起こしに失敗しました。もう一度試してください。",
+                retryAction: recording.duration > 0 ? { viewModel.presentMethodSheet() } : nil)
 }
 ```
 
@@ -2815,6 +2818,15 @@ startElapsedTimer()
 `finishInterruptedRecording()` は、`interruptedRecordingId` の購読と、`startRecording(context:)` の最後の2か所から呼ぶ。録音の開始直後は `currentRecording` が未設定で、購読側だけでは中断を取りこぼすため。先に動いた方が `isRecording` を `false` にするので、二重には保存しない。
 
 `reconcileRecordingStopped` は、届いた値に加えて `recorderService.isRecording` も確認する。購読開始時の初期値（`false`）が録音開始後に遅れて届くと、外部からの停止と誤認して録音の情報を消すため。
+
+### 8-10. 録音中のアプリの終了（FR-02・FR-15）
+
+| 担当 | 処理 |
+|---|---|
+| `AudioRecorderService` | `UIApplication.willTerminateNotification` を受けたら、その場で `recorder.stop()` を呼んで音声ファイルを閉じる。通知の処理から戻るとプロセスが終わるため、`receive(on:)` や `Task` で後回しにしない。`status` は変更しない |
+| `RecordingRecoveryService.recoverInterruptedRecordings(in:)` | 次回起動時の `init()` で、`"recording"` の行の音声を `AVAudioFile` で開く。長さが0秒より長ければ `duration` と `"idle"`、それ以外は `"error"` と `lastErrorDetail` を保存する |
+
+通知は、アプリの終わり方によっては来ない。その場合のm4aは閉じられておらず読めないため、`"error"` になる。
 
 ---
 
