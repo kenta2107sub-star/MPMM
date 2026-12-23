@@ -1,33 +1,36 @@
-import Foundation
 import CoreData
+import UIKit
 
-// MARK: - クラウド文字起こし完了後の自動要約（FR-18・起動時遅延実行）
+// MARK: - 文字起こし完了後の自動要約（FR-18）
 //
-// CloudTranscriptionServiceはアプリがアクティブで自動要約が有効なときにFR-05を連鎖実行する。
-// アプリ起動時は、連鎖実行されなかった録音を含む "transcribed" かつ未要約の録音を処理する。
+// "transcribed" かつ未要約の録音を、アプリが前面にある間に1件ずつ要約する。
+// 起動時・アプリが前面に戻ったとき・前面でクラウド文字起こしが終わったときに呼ばれる。
+// 前面にない間は始めない。途中でプロセスが止まって失敗し得るうえ、ロック中はAPIキーも読めない。
 
+@MainActor
 enum AutoSummarizeService {
-    @MainActor
+    /// 起動時の復旧（FR-15）が終わるまでは始めない。復旧が「要約中」の録音を中断とみなして戻すため。
+    static var didFinishLaunchRecovery = false
+    private static var isRunning = false
+
     static func summarizePendingTranscriptions(
         context: NSManagedObjectContext,
+        canStart: @MainActor () -> Bool = {
+            didFinishLaunchRecovery && UIApplication.shared.applicationState == .active
+        },
         summarize: @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
             try await SummarizationService.shared.summarize(recordingId: $0, context: $1)
         }
     ) async {
-        guard isEnabled else { return }
+        // 実行中の処理が1件ごとに一覧を取り直すため、重ねて始めなくても後から増えた録音を拾える。
+        guard !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
 
-        let targets: [Recording] = await context.perform {
-            let req = NSFetchRequest<Recording>(entityName: "Recording")
-            req.predicate = NSPredicate(format: "status == %@", RecordingStatus.transcribed.rawValue)
-            return (try? context.fetch(req)) ?? []
-        }
-
-        // 順次実行でレート制限に配慮し、各件の開始直前にFR-10の設定を確認する。
-        for recording in targets {
-            guard isEnabled else { return }
-            // 前の録音を待つ間に手動で要約・削除された録音は、二重に要約しない。
-            let id = await context.perform { idNeedingSummary(recording, context: context) }
-            guard let id else { continue }
+        // APIキーを読めなかった録音は "transcribed" のまま残る。同じ回では繰り返さず、次に呼ばれたときに試す。
+        var attempted: Set<UUID> = []
+        while isEnabled, canStart(), let id = nextPendingId(excluding: attempted, context: context) {
+            attempted.insert(id)
             try? await summarize(id, context)
         }
     }
@@ -36,10 +39,14 @@ enum AutoSummarizeService {
         UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
     }
 
-    private static func idNeedingSummary(_ recording: Recording, context: NSManagedObjectContext) -> UUID? {
-        guard !recording.isDeleted, recording.managedObjectContext != nil,
-              recording.statusEnum == .transcribed, let id = recording.id,
-              Summary.fetch(for: id, context: context)?.text?.isEmpty != false else { return nil }
-        return id
+    private static func nextPendingId(excluding attempted: Set<UUID>, context: NSManagedObjectContext) -> UUID? {
+        context.performAndWait {
+            let req = NSFetchRequest<Recording>(entityName: "Recording")
+            req.predicate = NSPredicate(format: "status == %@", RecordingStatus.transcribed.rawValue)
+            let recordings = (try? context.fetch(req)) ?? []
+            return recordings.lazy.compactMap(\.id).first {
+                !attempted.contains($0) && Summary.fetch(for: $0, context: context)?.text?.isEmpty != false
+            }
+        }
     }
 }

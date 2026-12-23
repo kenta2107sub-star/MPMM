@@ -308,7 +308,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // MARK: - レスポンス保存（成功時）
     // 自動要約の連鎖判定（FR-18参照）：アプリが実際にフォアグラウンドで動作中（.active）の場合のみ
     // ここで連鎖実行する（SummarizationService側にbeginBackgroundTaskがあるため画面ロック程度には耐える）。
-    // バックグラウンド起動された処理中（.background/.inactive）の場合は連鎖せず、次回起動時のFR-18に委ねる。
+    // バックグラウンド起動された処理中（.background/.inactive）の場合は連鎖せず、アプリが前面に戻ったときのFR-18に委ねる。
     // 理由：background URLSessionの転送完了イベントはアプリプロセスが再起動直後・短時間しか
     // 生存できない状態のことがあり、そこから複数回のGemini呼び出しを伴う要約を連鎖させるのはリスクが高い
     private func handleSuccess(recordingId: UUID, text: String) {
@@ -341,11 +341,10 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             }
         }
 
-        guard saved, UIApplication.shared.applicationState == .active else { return }
-        let autoSummarize = UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
-        guard autoSummarize else { return }
+        guard saved else { return }
+        // 前面にあるか・自動要約が有効かは呼び出し先で確かめる。二重の要約を防ぐため、直接SummarizationServiceを呼ばない。
         Task {
-            try? await SummarizationService.shared.summarize(recordingId: recordingId, context: context)
+            await AutoSummarizeService.summarizePendingTranscriptions(context: context)
         }
     }
 

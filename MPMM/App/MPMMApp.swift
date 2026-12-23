@@ -43,6 +43,7 @@ struct MPMMApp: App {
                     await RecordingRecoveryService.recoverStuckStatuses(
                         context: persistenceController.viewContext, uploadingRecordingIds: uploadingIds
                     )
+                    AutoSummarizeService.didFinishLaunchRecovery = true
                     // コードレビュー🟡4対応：転送完了イベントが届かず残り続けたPendingUploadsの孤立ファイルを掃除する
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
@@ -53,6 +54,12 @@ struct MPMMApp: App {
                         try await transcriptionService.initialize()
                     } catch {
                         initError = error
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    // FR-18：ロック中や他のアプリの使用中に終わった文字起こしを、戻ったときに要約する
+                    Task {
+                        await AutoSummarizeService.summarizePendingTranscriptions(context: persistenceController.viewContext)
                     }
                 }
                 .onOpenURL { url in

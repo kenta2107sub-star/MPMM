@@ -159,7 +159,7 @@ class RecordingViewModel: ObservableObject {
                     }
                 case .cloud:
                     // 要約への連鎖はCloudTranscriptionService.handleSuccess内で判定する（FR-18参照）。
-                    // アプリがアクティブな場合はそこで連鎖実行され、そうでない場合は次回起動時のFR-18に委ねられる
+                    // アプリがアクティブな場合はそこで連鎖実行され、そうでない場合はアプリが前面に戻ったときのFR-18に委ねられる
                     try await CloudTranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
                 }
             } catch {

@@ -853,7 +853,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // MARK: - レスポンス保存（成功時）
     // 自動要約の連鎖判定（FR-18参照）：アプリが実際にフォアグラウンドで動作中（.active）の場合のみ
     // ここで連鎖実行する（SummarizationService側にbeginBackgroundTaskがあるため画面ロック程度には耐える）。
-    // バックグラウンド起動された処理中（.background/.inactive）の場合は連鎖せず、次回起動時のFR-18に委ねる。
+    // バックグラウンド起動された処理中（.background/.inactive）の場合は連鎖せず、アプリが前面に戻ったときのFR-18に委ねる。
     // 理由：background URLSessionの転送完了イベントはアプリプロセスが再起動直後・短時間しか
     // 生存できない状態のことがあり、そこから複数回のGemini呼び出しを伴う要約を連鎖させるのはリスクが高い
     private func handleSuccess(recordingId: UUID, text: String) async {
@@ -880,10 +880,8 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             try? context.save()
         }
 
-        guard UIApplication.shared.applicationState == .active else { return }
-        let autoSummarize = UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
-        guard autoSummarize else { return }
-        try? await SummarizationService.shared.summarize(recordingId: recordingId, context: context)
+        // 前面にあるか・自動要約が有効かは呼び出し先で確かめる（2-6-1節）
+        await AutoSummarizeService.summarizePendingTranscriptions(context: context)
     }
 
     private func handleFailure(recordingId: UUID, detail: String) async {
@@ -963,36 +961,61 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
 
 ### 2-6-1. AutoSummarizeService.swift（FR-18）
 
-`Services/AutoSummarizeService.swift` に定義する。アプリ起動時に一度だけ実行し、クラウド方式（FR-17）完了後に連鎖実行されなかった要約を拾って実行する。RecordingRecoveryService（FR-15）とは目的が異なる（FR-15は状態を戻すだけ・本サービスは実際にFR-05を実行する）ため、別ファイルとして分離する。
+`Services/AutoSummarizeService.swift` に定義する。アプリ起動時・前面に戻ったとき・前面でクラウド文字起こし（FR-17）が終わったときに呼ばれ、まだ要約されていない録音を1件ずつ要約する。RecordingRecoveryService（FR-15）とは目的が異なる（FR-15は状態を戻すだけ・本サービスは実際にFR-05を実行する）ため、別ファイルとして分離する。
+
+- 前面にある間だけ始める。ロック中や他のアプリの使用中に始めると途中でプロセスが止まって失敗し得るうえ、ロック中はKeychainのAPIキーを読めない
+- `CloudTranscriptionService.handleSuccess` も本サービスを呼ぶ。`SummarizationService` を直接呼ぶと、同じ録音の二重の要約と並列実行が起こり得る
 
 ```swift
-import Foundation
 import CoreData
+import UIKit
 
-// MARK: - クラウド文字起こし完了後の自動要約（FR-18・起動時遅延実行）
+// MARK: - 文字起こし完了後の自動要約（FR-18）
 //
-// CloudTranscriptionServiceはFR-05を連鎖実行しない（2-6節参照）。
-// 代わりにアプリ起動時、"transcribed"かつ未要約の録音を検知してここで実行する。
+// "transcribed" かつ未要約の録音を、アプリが前面にある間に1件ずつ要約する。
+// 起動時・アプリが前面に戻ったとき・前面でクラウド文字起こしが終わったときに呼ばれる。
+// 前面にない間は始めない。途中でプロセスが止まって失敗し得るうえ、ロック中はAPIキーも読めない。
 
+@MainActor
 enum AutoSummarizeService {
-    static func summarizePendingTranscriptions(context: NSManagedObjectContext) async {
-        let autoSummarize = UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
-        guard autoSummarize else { return }
+    /// 起動時の復旧（FR-15）が終わるまでは始めない。復旧が「要約中」の録音を中断とみなして戻すため。
+    static var didFinishLaunchRecovery = false
+    private static var isRunning = false
 
-        let targetIds: [UUID] = await context.perform {
+    static func summarizePendingTranscriptions(
+        context: NSManagedObjectContext,
+        canStart: @MainActor () -> Bool = {
+            didFinishLaunchRecovery && UIApplication.shared.applicationState == .active
+        },
+        summarize: @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
+            try await SummarizationService.shared.summarize(recordingId: $0, context: $1)
+        }
+    ) async {
+        // 実行中の処理が1件ごとに一覧を取り直すため、重ねて始めなくても後から増えた録音を拾える。
+        guard !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
+
+        // APIキーを読めなかった録音は "transcribed" のまま残る。同じ回では繰り返さず、次に呼ばれたときに試す。
+        var attempted: Set<UUID> = []
+        while isEnabled, canStart(), let id = nextPendingId(excluding: attempted, context: context) {
+            attempted.insert(id)
+            try? await summarize(id, context)
+        }
+    }
+
+    private static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
+    }
+
+    private static func nextPendingId(excluding attempted: Set<UUID>, context: NSManagedObjectContext) -> UUID? {
+        context.performAndWait {
             let req = NSFetchRequest<Recording>(entityName: "Recording")
             req.predicate = NSPredicate(format: "status == %@", RecordingStatus.transcribed.rawValue)
-            guard let recordings = try? context.fetch(req) else { return [] }
-            return recordings.compactMap { recording -> UUID? in
-                guard let id = recording.id else { return nil }
-                let hasSummary = Summary.fetch(for: id, context: context)?.text?.isEmpty == false
-                return hasSummary ? nil : id
+            let recordings = (try? context.fetch(req)) ?? []
+            return recordings.lazy.compactMap(\.id).first {
+                !attempted.contains($0) && Summary.fetch(for: $0, context: context)?.text?.isEmpty != false
             }
-        }
-
-        // レート制限を考慮し、並列実行せず1件ずつ順番に実行する
-        for recordingId in targetIds {
-            try? await SummarizationService.shared.summarize(recordingId: recordingId, context: context)
         }
     }
 }
@@ -1829,9 +1852,11 @@ enum TranscriptionMethod {
 4. `PendingImportService.importPendingFiles(context:)`（FR-21）
    共有シート経由でインポート待ちになっている音声ファイルを取り込む
 5. `AutoSummarizeService.summarizePendingTranscriptions(context:)`（FR-18）
-   クラウド方式（FR-17）完了後に連鎖実行されなかった要約を拾う
+   クラウド方式（FR-17）完了後に連鎖実行されなかった要約を拾う。復旧（手順2）の直後に `AutoSummarizeService.didFinishLaunchRecovery` を `true` にし、それまでは要約を始めない
 6. `transcriptionService.initialize()`（FR-00）
    WhisperKitモデルを初期化する
+
+起動後は、`UIApplication.didBecomeActiveNotification` を受けるたびに手順5と同じ処理を呼ぶ（FR-18）。
 
 **FR-17（クラウド文字起こし）対応：** background URLSessionがアプリ終了後に転送を完了した場合、iOSは `UIApplicationDelegate` の `application(_:handleEventsForBackgroundURLSession:completionHandler:)` を呼び出してアプリを起動する。SwiftUIの `App` プロトコルは直接このコールバックを受け取れないため、`@UIApplicationDelegateAdaptor` で薄いAppDelegateを追加し、受け取った `completionHandler` を `CloudTranscriptionService.shared.backgroundCompletionHandler` に保存する。
 
@@ -1881,6 +1906,7 @@ struct MPMMApp: App {
                     // FR-17：backgroundセッションを再接続し、進行中の転送イベントを受け取れるようにする
                     CloudTranscriptionService.shared.reattachSession()
                     await RecordingRecoveryService.recoverStuckStatuses(context: persistenceController.viewContext)
+                    AutoSummarizeService.didFinishLaunchRecovery = true
                     // コードレビュー🟡4対応：転送完了イベントが届かず残り続けたPendingUploadsの孤立ファイルを掃除する
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
@@ -1891,6 +1917,12 @@ struct MPMMApp: App {
                         try await transcriptionService.initialize()
                     } catch {
                         initError = error
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    // FR-18：ロック中や他のアプリの使用中に終わった文字起こしを、戻ったときに要約する
+                    Task {
+                        await AutoSummarizeService.summarizePendingTranscriptions(context: persistenceController.viewContext)
                     }
                 }
                 .onOpenURL { url in

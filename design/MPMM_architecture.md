@@ -283,7 +283,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │   │   ├── CloudTranscriptionService.swift # background URLSessionでGemini APIに音声を送るクラウド文字起こし（FR-17）
 │   │   ├── TranscriptionEstimator.swift # 方式選択シート用の処理時間・費用の推定計算（NF-08・FR-16）
 │   │   ├── SummarizationService.swift # Gemini API通信（URLSession・プロンプト組み立て・チャンク分割）
-│   │   ├── AutoSummarizeService.swift # 起動時に、連鎖実行されなかった要約を拾って実行する（FR-18）
+│   │   ├── AutoSummarizeService.swift # 起動時と前面に戻ったときに、未要約の録音を要約する（FR-18）
 │   │   ├── KeychainService.swift      # Keychain CRUD（save / load / delete）
 │   │   ├── UsageTracker.swift         # Gemini API利用トークン数の自己集計・概算料金の算出（FR-10）
 │   │   ├── RecordingRecoveryService.swift # アプリ起動時に中断されたtranscribing/summarizing状態を検知・復旧（FR-15）
@@ -351,7 +351,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Services/CloudTranscriptionService.swift` | シングルトン（`.shared`）。`URLSessionConfiguration.background` で構成したセッションを使い、音声をbase64で埋め込んだリクエストをGemini APIへアップロードする（FR-17）。74MBを超える音声は、送信用に軽くしたコピー（AAC・モノラル・16kHz・32kbps）を作って送る。アプリ終了後の転送完了にも対応するため、taskIdentifier→recordingIdの対応表を`UserDefaults`に永続化し、`reattachSession()`で復元する。アップロード用の一時ファイルは `Application Support/PendingUploads/` に置き（tmpはバックグラウンド中に消去されるため）、iCloudバックアップから除外する。`cleanupOrphanedPendingUploads()` で起動時に孤立ファイルを掃除する |
 | `Services/TranscriptionEstimator.swift` | 録音時間から、オンデバイス方式の推定処理時間（NF-08で自己計測した実測レートを使用）とクラウド方式の概算費用（円）を算出する。`TranscriptionMethodSheetView` の表示専用（FR-16） |
 | `Services/SummarizationService.swift` | シングルトン・`@MainActor`。Gemini APIへの通信を担う。プロンプト組み立て（6分類判定・FR-05）・チャンク分割（30,000文字超）・`URLSession` でのPOST送信・レスポンスのJSONデコードを行う。`beginBackgroundTask`（`expirationHandler` 付き）で画面ロック中の実行猶予を確保する。HTTP 429 は `quotaExhausted` として区別する。`usageMetadata` を `UsageTracker` に記録する。Core Dataへの保存と `Recording.status`・`lastErrorDetail` の更新も担う |
-| `Services/AutoSummarizeService.swift` | アプリ起動時に一度だけ実行。クラウド文字起こし（FR-17）の完了がバックグラウンドで起きたために要約が連鎖実行されなかった録音（`status == "transcribed"` かつ要約なし）を拾い、`SummarizationService` を呼び出す（FR-18）。レート制限を考慮し並列実行せず1件ずつ順に処理する。設定の「自動要約」がOFFの場合は何もしない。`RecordingRecoveryService`（状態を戻すだけ）とは目的が異なるため別ファイルに分離している |
+| `Services/AutoSummarizeService.swift` | アプリ起動時・前面に戻ったとき・前面でクラウド文字起こし（FR-17）が終わったときに実行。まだ要約されていない録音（`status == "transcribed"` かつ要約なし）を拾い、`SummarizationService` を呼び出す（FR-18）。レート制限を考慮し並列実行せず1件ずつ順に処理し、アプリが前面から外れたら残りは次に戻ったときに回す。設定の「自動要約」がOFFの場合は何もしない。`RecordingRecoveryService`（状態を戻すだけ）とは目的が異なるため別ファイルに分離している |
 | `Services/KeychainService.swift` | `kSecClassGenericPassword` を使ったKeychain CRUD（`save` / `load` / `delete`）を提供する静的クラス。アプリ全体で唯一のシークレット保存先 |
 | `Services/UsageTracker.swift` | Gemini APIレスポンスの `usageMetadata` から入力/出力トークン数を `UserDefaults` に累積し、公開単価（gemini-3.5-flash-lite基準）から概算利用料金（円換算）を算出するシングルトン（FR-10） |
 | `Services/RecordingRecoveryService.swift` | アプリ起動時に一度だけ実行。バックグラウンド実行猶予切れ等で `status` が `transcribing`/`summarizing` のまま取り残された録音を検知し、実データの有無に応じて `idle`/`transcribed`/`summarized` に復旧する（FR-15） |

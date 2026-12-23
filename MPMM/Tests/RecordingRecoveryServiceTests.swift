@@ -749,17 +749,13 @@ final class RecordingRecoveryServiceTests: XCTestCase {
 
     @MainActor
     func testAutoSummarize_skipsRecordingSummarizedWhileWaiting() async throws {
-        let key = "autoSummarize"
-        let original = UserDefaults.standard.object(forKey: key)
-        defer { UserDefaults.standard.set(original, forKey: key) }
-        UserDefaults.standard.set(true, forKey: key)
-
+        enableAutoSummarize()
         let recordings = [makeRecording(status: .transcribed), makeRecording(status: .transcribed)]
         try context.save()
 
         // FR-18：1件目を待つ間に、もう1件を手動で要約した状況を再現する。
         var requested: [UUID] = []
-        await AutoSummarizeService.summarizePendingTranscriptions(context: context) { id, _ in
+        await AutoSummarizeService.summarizePendingTranscriptions(context: context, canStart: { true }) { id, _ in
             requested.append(id)
             for other in recordings where other.id != id {
                 other.status = RecordingStatus.summarized.rawValue
@@ -767,6 +763,90 @@ final class RecordingRecoveryServiceTests: XCTestCase {
         }
 
         XCTAssertEqual(requested.count, 1)
+    }
+
+    @MainActor
+    func testAutoSummarize_waitsUntilAppIsActive() async throws {
+        enableAutoSummarize()
+        for _ in 0..<2 { makeRecording(status: .transcribed) }
+        try context.save()
+
+        // FR-18：前面にない間は始めず、途中で前面から外れたら残りを次に回す。
+        var isActive = false
+        var requested: [UUID] = []
+        func run(leavingAfterEach leaves: Bool) async {
+            await AutoSummarizeService.summarizePendingTranscriptions(context: context, canStart: { isActive }) { id, _ in
+                requested.append(id)
+                try self.setStatus(.summarized, for: id)
+                if leaves { isActive = false }
+            }
+        }
+        await run(leavingAfterEach: false)
+        XCTAssertEqual(requested.count, 0)
+        isActive = true
+        await run(leavingAfterEach: true)
+        XCTAssertEqual(requested.count, 1)
+        isActive = true
+        await run(leavingAfterEach: false)
+        XCTAssertEqual(requested.count, 2)
+        XCTAssertEqual(Set(requested).count, 2)
+    }
+
+    @MainActor
+    func testAutoSummarize_overlappingCallsRunOneAtATime() async throws {
+        enableAutoSummarize()
+        makeRecording(status: .transcribed)
+        try context.save()
+
+        // FR-18：要約中に別の文字起こしが終わり、もう一度呼ばれた状況を再現する。
+        var requested: [UUID] = []
+        var overlapped = false
+        await AutoSummarizeService.summarizePendingTranscriptions(context: context, canStart: { true }) { id, context in
+            requested.append(id)
+            if requested.count == 1 {
+                self.makeRecording(status: .transcribed)
+                try context.save()
+                await AutoSummarizeService.summarizePendingTranscriptions(context: context, canStart: { true }) { _, _ in
+                    overlapped = true
+                }
+            }
+            try self.setStatus(.summarized, for: id)
+        }
+
+        XCTAssertFalse(overlapped)
+        XCTAssertEqual(requested.count, 2)
+        XCTAssertEqual(Set(requested).count, 2)
+    }
+
+    @MainActor
+    func testAutoSummarize_retriesUnreadableKeyOnNextCall() async throws {
+        enableAutoSummarize()
+        makeRecording(status: .transcribed)
+        try context.save()
+
+        // FR-18：APIキーを読めないと状態は変わらない。同じ回で繰り返さず、次の回で試す。
+        var attempts = 0
+        for expected in 1...2 {
+            await AutoSummarizeService.summarizePendingTranscriptions(context: context, canStart: { true }) { _, _ in
+                attempts += 1
+                throw SummarizationError.apiKeyMissing
+            }
+            XCTAssertEqual(attempts, expected)
+        }
+    }
+
+    private func enableAutoSummarize() {
+        let key = "autoSummarize"
+        let original = UserDefaults.standard.object(forKey: key)
+        addTeardownBlock { UserDefaults.standard.set(original, forKey: key) }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    private func setStatus(_ status: RecordingStatus, for id: UUID) throws {
+        let request = NSFetchRequest<Recording>(entityName: "Recording")
+        request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+        try XCTUnwrap(context.fetch(request).first).status = status.rawValue
+        try context.save()
     }
 }
 
