@@ -31,7 +31,7 @@ final class UsageTrackerTests: XCTestCase {
         XCTAssertEqual(UsageTracker.shared.totalOutputTokens, 75)
     }
 
-    func testEstimatedCost_inputOnly_matchesGemini25FlashPricing() {
+    func testEstimatedCost_inputOnly_matchesPublishedPricing() {
         // 100万入力トークン = $0.30 → 160円換算で48円
         UsageTracker.shared.record(inputTokens: 1_000_000, outputTokens: 0)
 
@@ -40,7 +40,7 @@ final class UsageTrackerTests: XCTestCase {
         XCTAssertEqual(UsageTracker.shared.formattedCostJPY, "約48円")
     }
 
-    func testEstimatedCost_outputOnly_matchesGemini25FlashPricing() {
+    func testEstimatedCost_outputOnly_matchesPublishedPricing() {
         // 10万出力トークン = $0.25 → 160円換算で40円
         UsageTracker.shared.record(inputTokens: 0, outputTokens: 100_000)
 
@@ -53,5 +53,24 @@ final class UsageTrackerTests: XCTestCase {
 
         XCTAssertLessThan(UsageTracker.shared.estimatedCostJPY, 1)
         XCTAssertEqual(UsageTracker.shared.formattedCostJPY, "1円未満")
+    }
+
+    func testBilledOutputTokens_includesThoughts() throws {
+        // FR-10：思考トークンも出力として請求される
+        let cases = [
+            (#"{"promptTokenCount":10,"candidatesTokenCount":20,"thoughtsTokenCount":5}"#, 25),
+            (#"{"promptTokenCount":10,"candidatesTokenCount":20}"#, 20),
+            (#"{"promptTokenCount":10,"thoughtsTokenCount":5}"#, 5),
+            ("{}", 0)
+        ]
+        for (json, expected) in cases {
+            let usage = try JSONDecoder().decode(GeminiResponse.UsageMetadata.self, from: Data(json.utf8))
+            XCTAssertEqual(usage.billedOutputTokens, expected)
+        }
+    }
+
+    func testEstimateCloudCost_oneHour() {
+        // FR-16：入力 3600秒×32×$0.30 + 出力 60分×233×$2.50（いずれも100万トークンあたり）を160円換算
+        XCTAssertEqual(TranscriptionEstimator.estimateCloudCostJPY(forDurationSeconds: 3600), 11.12, accuracy: 0.01)
     }
 }

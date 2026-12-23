@@ -606,6 +606,9 @@ final class RecordingRecoveryServiceTests: XCTestCase {
         let audio = try XCTUnwrap(parts.last?["inline_data"] as? [String: String])
         XCTAssertEqual(audio["mime_type"], "audio/mp4")
         XCTAssertEqual(audio["data"], Data([1, 2, 3]).base64EncodedString())
+        // FR-17：Gemini 3系は thinkingBudget ではなく thinkingLevel で指定する
+        let generationConfig = try XCTUnwrap(json?["generationConfig"] as? [String: Any])
+        XCTAssertEqual(generationConfig["thinkingConfig"] as? [String: String], ["thinkingLevel": "MINIMAL"])
     }
 
     @MainActor

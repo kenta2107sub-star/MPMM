@@ -27,6 +27,10 @@ struct GeminiResponse: Decodable {
     struct UsageMetadata: Decodable {
         let promptTokenCount: Int?
         let candidatesTokenCount: Int?
+        let thoughtsTokenCount: Int?
+
+        // FR-10：思考トークンは candidatesTokenCount に含まれず、出力の単価で請求される。
+        var billedOutputTokens: Int { (candidatesTokenCount ?? 0) + (thoughtsTokenCount ?? 0) }
     }
     let candidates: [Candidate]
     let usageMetadata: UsageMetadata?
@@ -56,7 +60,7 @@ class SummarizationService {
     static let shared = SummarizationService()
     private init() {}
 
-    private let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    private let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
     private let chunkSize = 30_000
 
     // MARK: - 要約実行（FR-05）
@@ -181,7 +185,7 @@ class SummarizationService {
             if let usage = decoded.usageMetadata {
                 UsageTracker.shared.record(
                     inputTokens: usage.promptTokenCount ?? 0,
-                    outputTokens: usage.candidatesTokenCount ?? 0
+                    outputTokens: usage.billedOutputTokens
                 )
             }
             guard let text = decoded.firstText else {

@@ -29,7 +29,7 @@ enum CloudTranscriptionError: Error {
 final class CloudTranscriptionService: NSObject, ObservableObject {
     static let shared = CloudTranscriptionService()
 
-    private let endpoint = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")!
+    private let endpoint = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")!
     nonisolated private static let inlineSizeLimit = 100_000_000  // 100MB（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
 
     private lazy var session: URLSession = {
@@ -200,10 +200,10 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
                     ["inline_data": ["mime_type": mimeType(of: audioData), "data": audioData.base64EncodedString()]]
                 ]
             ]],
-            // thinkingBudget: 0 でthinkingを無効化する。文字起こしは推論不要なタスクであり、
-            // 実測でthinking有効時は無効時の約1.7倍のトークンを消費することを確認済み
+            // 文字起こしは推論不要なタスクのため、thinkingを最小にして出力トークンを抑える。
+            // Gemini 3系は thinkingBudget ではなく thinkingLevel で指定する。
             "generationConfig": [
-                "thinkingConfig": ["thinkingBudget": 0]
+                "thinkingConfig": ["thinkingLevel": "MINIMAL"]
             ]
         ]
         try JSONSerialization.data(withJSONObject: body).write(to: fileURL, options: .atomic)
@@ -343,7 +343,7 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
                 if let usage = decoded.usageMetadata {
                     UsageTracker.shared.record(
                         inputTokens: usage.promptTokenCount ?? 0,
-                        outputTokens: usage.candidatesTokenCount ?? 0
+                        outputTokens: usage.billedOutputTokens
                     )
                 }
                 guard let text = decoded.firstText else {

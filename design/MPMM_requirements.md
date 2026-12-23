@@ -319,11 +319,11 @@ FR-04 エラー②：音声ファイルが見つからない
 
 #### 推定費用の算出式（クラウド方式）
 ```
-入力コスト（ドル） = duration（秒） × 32トークン/秒 ÷ 1,000,000 × $1.00
+入力コスト（ドル） = duration（秒） × 32トークン/秒 ÷ 1,000,000 × $0.30
 出力コスト（ドル） = duration（分） × 233トークン/分（目安：日本語音声1分あたり文字起こし文字数約350字 ÷ 1.5字/トークン） ÷ 1,000,000 × $2.50
 概算費用（円） = （入力コスト + 出力コスト） × 160円
 ```
-この式はあくまで概算であり、実際の発話量・話速により変動する。UI上では「約〜円」と表示し、小数点以下は切り上げる。
+この式はあくまで概算であり、実際の発話量・話速により変動する。UI上では「約〜円」と表示し、小数点以下は切り上げる。単価は `gemini-3.5-flash-lite` の標準料金（音声の入力も文字と同じ単価。2026-12-23確認）。
 
 #### 表示（正常系）
 ```
@@ -379,7 +379,7 @@ FR-16 確認（クラウド方式・初回選択時のみ）：
 5. 音声ファイルを読み込み、100MB以下ならbase64エンコードしてインラインデータとしてリクエストボディに含める（Gemini API公式ドキュメントで確認済みのインラインデータ上限：2026-07-19確認）。100MB超の場合はFR-17 エラー④として扱う（File APIは現時点では未実装。100MBは128kbpsのAAC音声でおよそ1.7時間に相当し、実用上ほとんどのケースをカバーする）
 6. `URLSessionConfiguration.background(withIdentifier:)` で構成したbackground URLSessionを使い、`generateContent` エンドポイントへ音声データ＋「この音声を一字一句正確に日本語で文字起こししてください」という指示テキストを含むリクエストをアップロードタスクとして送信する
    - mime_typeは `audio/mp4`（m4aファイル）を指定する。実機スパイクテストで正しく解析されることを確認済み（2026-07-13）
-   - `generationConfig.thinkingConfig.thinkingBudget` を `0` に設定し、thinkingを無効化する。文字起こしは推論不要なタスクであり、実測でthinking有効時は無効時の約1.7倍のトークンを消費することを確認済み（コスト削減のため）
+   - `generationConfig.thinkingConfig.thinkingLevel` を `MINIMAL` に設定し、thinkingを最小にする。文字起こしは推論不要なタスクのため（コスト削減）。Gemini 3系では `thinkingBudget` に代えて `thinkingLevel` を使う
 7. アプリが起動中の場合はレスポンス完了後に即座に後続処理（ステップ8）へ進む。アプリがバックグラウンド・終了状態で転送が完了した場合は、iOSがアプリをバックグラウンドで起動し `handleEventsForBackgroundURLSession` 経由で後続処理を実行する
 8. レスポンスJSONから `candidates[0].content.parts[0].text` を取得する
    - 取得失敗 → FR-05 エラー③と同様の扱い
@@ -559,7 +559,7 @@ FR-00 エラー①：WhisperKit初期化失敗
    - 30,000文字以下 → プロンプトに `{transcription_text}` を埋め込む。ステップ8へ
    - 30,000文字超 → 30,000文字ずつに分割し、各チャンクを個別にステップ8〜10で処理して要約テキスト群を生成する。全チャンク完了後、チャンク分割プロンプトで再度Gemini APIを呼び出して1つに統合する
 8. `URLSession.shared.data(for: request)` で Gemini APIへPOSTリクエストを送る
-   - エンドポイント：`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`（認証はHTTPヘッダー `x-goog-api-key`）
+   - エンドポイント：`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`（認証はHTTPヘッダー `x-goog-api-key`）
    - HTTPメソッド：POST
    - Content-Type：`application/json`
    - ボディ：`{"contents": [{"parts": [{"text": プロンプト}]}]}`
@@ -818,10 +818,10 @@ SCR-04 設定画面：
 
 Google Gemini APIは実際の請求額を取得するAPIを提供していないため、アプリ内でトークン使用量を自己集計し、公開単価から概算額を算出する。この金額はあくまで概算であり、Google側の実際の請求額とは一致しない場合がある。
 
-1. `SummarizationService.callGemini()` がGemini APIレスポンスを受け取るたびに、レスポンスの `usageMetadata.promptTokenCount`（入力トークン数）・`usageMetadata.candidatesTokenCount`（出力トークン数）を取得する
+1. 要約（`SummarizationService`）とクラウド文字起こし（`CloudTranscriptionService`）がGemini APIレスポンスを受け取るたびに、入力トークン数（`usageMetadata.promptTokenCount`）と出力トークン数（`usageMetadata.candidatesTokenCount` と `usageMetadata.thoughtsTokenCount` の合計）を取得する。思考トークンは `candidatesTokenCount` に含まれず、出力の単価で請求されるため
 2. 取得した値を `UsageTracker.shared.record(inputTokens:outputTokens:)` に渡し、`geminiUsageInputTokens` / `geminiUsageOutputTokens` に加算・保存する
 3. SCR-04（設定画面）表示時に、累積トークン数から概算金額（円）を算出して表示する
-   - 算出式：`(累積入力トークン数 ÷ 1,000,000 × 0.30ドル) + (累積出力トークン数 ÷ 1,000,000 × 2.50ドル)` をドルで算出し、`1ドル = 160円` の固定レートで円換算する（gemini-2.5-flash 標準料金。2026年7月時点）
+   - 算出式：`(累積入力トークン数 ÷ 1,000,000 × 0.30ドル) + (累積出力トークン数 ÷ 1,000,000 × 2.50ドル)` をドルで算出し、`1ドル = 160円` の固定レートで円換算する（`gemini-3.5-flash-lite` 標準料金。2026-12-23確認。入力は文字・音声とも同じ単価、出力は思考トークンを含む。`gemini-2.5-flash` は提供終了となり、2026-12-01からこのモデルに切り替わった）
    - 金額が1円未満の場合は「1円未満」と表示する
 4. 「集計をリセット」ボタンタップ → 確認アラート「集計をリセットしますか？」を表示し、「リセット」選択で `geminiUsageInputTokens` / `geminiUsageOutputTokens` を `0` に戻す
 

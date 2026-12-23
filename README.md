@@ -90,7 +90,7 @@ _（準備中）_
 | データ永続化 | Core Data |
 | 録音・再生 | AVFoundation |
 | 文字起こし（オンデバイス） | WhisperKit（`openai_whisper-large-v3_turbo`） |
-| 文字起こし（クラウド）・要約 | Gemini API（`gemini-2.5-flash`） |
+| 文字起こし（クラウド）・要約 | Gemini API（`gemini-3.5-flash-lite`） |
 | Markdown レンダリング | swift-markdown-ui |
 | シークレット管理 | Keychain（Security.framework） |
 | ウィジェット | WidgetKit |

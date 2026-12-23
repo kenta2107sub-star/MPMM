@@ -39,10 +39,10 @@ enum TranscriptionEstimator {
         return duration * averageRatio
     }
 
-    // MARK: - クラウド概算費用（円）。FR-16の算出式（gemini-2.5-flash・thinking無効時）
+    // MARK: - クラウド概算費用（円）。FR-16の算出式（gemini-3.5-flash-lite・thinking最小時）
     static func estimateCloudCostJPY(forDurationSeconds duration: Double) -> Double {
         let inputTokens = duration * 32
-        let inputCostUSD = inputTokens / 1_000_000 * 1.00
+        let inputCostUSD = inputTokens / 1_000_000 * 0.30
         let outputTokensPerMinute = 233.0
         let outputTokens = (duration / 60) * outputTokensPerMinute
         let outputCostUSD = outputTokens / 1_000_000 * 2.50

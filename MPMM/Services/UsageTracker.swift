@@ -10,7 +10,7 @@ import Foundation
 final class UsageTracker: ObservableObject {
     static let shared = UsageTracker()
 
-    // gemini-2.5-flash 標準料金（100万トークンあたりのドル）
+    // gemini-3.5-flash-lite 標準料金（100万トークンあたりのドル。入力は文字・音声とも同じ、出力は思考トークンを含む。2026-12-23確認）
     private let inputPricePerMillionUSD = 0.30
     private let outputPricePerMillionUSD = 2.50
     // 概算換算レート（2026年7月時点のドル円相場を参考にした固定値）

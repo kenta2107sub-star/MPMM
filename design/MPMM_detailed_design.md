@@ -648,7 +648,7 @@ enum CloudTranscriptionError: Error {
 final class CloudTranscriptionService: NSObject, ObservableObject {
     static let shared = CloudTranscriptionService()
 
-    private let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    private let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
     private let inlineSizeLimit = 100_000_000  // 100MB（Gemini APIのインラインデータ上限。公式ドキュメントで確認済み：2026-07-19）
 
     private lazy var session: URLSession = {
@@ -758,10 +758,10 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
                     ["inline_data": ["mime_type": "audio/mp4", "data": base64Audio]]
                 ]
             ]],
-            // thinkingBudget: 0 でthinkingを無効化する。文字起こしは推論不要なタスクであり、
-            // 実測でthinking有効時は無効時の約1.7倍のトークンを消費することを確認済み
+            // 文字起こしは推論不要なタスクのため、thinkingを最小にして出力トークンを抑える。
+            // Gemini 3系は thinkingBudget ではなく thinkingLevel で指定する。
             "generationConfig": [
-                "thinkingConfig": ["thinkingBudget": 0]
+                "thinkingConfig": ["thinkingLevel": "MINIMAL"]
             ]
         ]
         guard let url = URL(string: endpoint),
@@ -900,7 +900,7 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
                 if let usage = decoded.usageMetadata {
                     UsageTracker.shared.record(
                         inputTokens: usage.promptTokenCount ?? 0,
-                        outputTokens: usage.candidatesTokenCount ?? 0
+                        outputTokens: usage.billedOutputTokens
                     )
                 }
                 await handleSuccess(recordingId: recordingId, text: text)
@@ -920,7 +920,9 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
 }
 ```
 
-> **✅ スパイクテスト検証済み（2026-07-13）：** `mime_type: "audio/mp4"` でm4aファイルが正しく解析され、日本語文字起こしが返ることをcurlでの実地テストで確認済み。また `thinkingConfig.thinkingBudget: 0` を指定するとthinking無効化により消費トークンが約40%削減され（同一音声で364→219トークン）、精度への悪影響もないことも確認済み（上記コードの `generationConfig` に反映済み）。
+> **✅ スパイクテスト検証済み（2026-07-13）：** `mime_type: "audio/mp4"` でm4aファイルが正しく解析され、日本語文字起こしが返ることをcurlでの実地テストで確認済み。また `thinkingConfig.thinkingBudget: 0` を指定するとthinking無効化により消費トークンが約40%削減され（同一音声で364→219トークン）、精度への悪影響もないことも確認済み（当時のモデルは `gemini-2.5-flash`）。
+>
+> **2026-12-23の変更：** モデルを `gemini-3.5-flash-lite` に変え、指定を `thinkingLevel: "MINIMAL"` にした。新しいモデルと指定での実地テストは未実施。
 
 ---
 
@@ -1004,6 +1006,10 @@ struct GeminiResponse: Decodable {
     struct UsageMetadata: Decodable {
         let promptTokenCount: Int?
         let candidatesTokenCount: Int?
+        let thoughtsTokenCount: Int?
+
+        // FR-10：思考トークンは candidatesTokenCount に含まれず、出力の単価で請求される。
+        var billedOutputTokens: Int { (candidatesTokenCount ?? 0) + (thoughtsTokenCount ?? 0) }
     }
     let candidates: [Candidate]
     let usageMetadata: UsageMetadata?
@@ -1027,7 +1033,7 @@ class SummarizationService {
     static let shared = SummarizationService()
     private init() {}
 
-    private let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    private let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
     private let chunkSize = 30_000
 
     // MARK: - 要約実行（FR-05）
@@ -1157,7 +1163,7 @@ class SummarizationService {
             if let usage = decoded.usageMetadata {
                 UsageTracker.shared.record(
                     inputTokens: usage.promptTokenCount ?? 0,
-                    outputTokens: usage.candidatesTokenCount ?? 0
+                    outputTokens: usage.billedOutputTokens
                 )
             }
             return text
@@ -1704,7 +1710,7 @@ enum TranscriptionEstimator {
     // MARK: - クラウド概算費用（円）。FR-16の算出式
     static func estimateCloudCostJPY(forDurationSeconds duration: Double) -> Double {
         let inputTokens = duration * 32
-        let inputCostUSD = inputTokens / 1_000_000 * 1.00
+        let inputCostUSD = inputTokens / 1_000_000 * 0.30
         let outputTokensPerMinute = 233.0
         let outputTokens = (duration / 60) * outputTokensPerMinute
         let outputCostUSD = outputTokens / 1_000_000 * 2.50
@@ -2100,6 +2106,10 @@ struct GeminiResponse: Decodable {
     struct UsageMetadata: Decodable {
         let promptTokenCount: Int?
         let candidatesTokenCount: Int?
+        let thoughtsTokenCount: Int?
+
+        // FR-10：思考トークンは candidatesTokenCount に含まれず、出力の単価で請求される。
+        var billedOutputTokens: Int { (candidatesTokenCount ?? 0) + (thoughtsTokenCount ?? 0) }
     }
     let candidates: [Candidate]
     let usageMetadata: UsageMetadata?
@@ -2117,7 +2127,7 @@ struct GeminiResponse: Decodable {
 final class UsageTracker: ObservableObject {
     static let shared = UsageTracker()
 
-    // gemini-2.5-flash 標準料金（100万トークンあたりのドル）
+    // gemini-3.5-flash-lite 標準料金（100万トークンあたりのドル。入力は文字・音声とも同じ、出力は思考トークンを含む。2026-12-23確認）
     private let inputPricePerMillionUSD = 0.30
     private let outputPricePerMillionUSD = 2.50
     // 概算換算レート（2026年7月時点のドル円相場を参考にした固定値）

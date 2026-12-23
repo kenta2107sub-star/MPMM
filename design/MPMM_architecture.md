@@ -22,7 +22,7 @@
 | 音声再生 | AVFoundation（AVAudioPlayer） | iOS標準。シーク・一時停止・再生完了コールバックを提供 |
 | 文字起こし | WhisperKit（`openai_whisper-large-v3_turbo` 固定） | MITライセンス・Swift Package。CoreML/Apple Neural Engine経由でオンデバイス実行。処理速度を優先しturboモデルに固定（ユーザー選択UIなし）。APIコスト0円 |
 | Markdownレンダリング | swift-markdown-ui | SwiftUI向けMarkdownレンダリングの標準的OSSライブラリ。見出し・箇条書き・テーブルを正確にレンダリング |
-| 要約 | Gemini API（`gemini-2.5-flash`）via URLSession | A14がApple Intelligence非対応のためオンデバイスLLM不可。Geminiは無料枠あり・日本語精度高・コンテキスト長が大きく長文文字起こしを一括処理可能。URLSessionで外部ライブラリ不要 |
+| 要約 | Gemini API（`gemini-3.5-flash-lite`）via URLSession | A14がApple Intelligence非対応のためオンデバイスLLM不可。Geminiは無料枠あり・コンテキスト長が大きく長文文字起こしを一括処理可能。URLSessionで外部ライブラリ不要 |
 | シークレット管理 | Keychain（Security.framework） | iOS標準。APIキーをアプリのSandbox外で暗号化保存。UserDefaultsへの平文保存を防ぐ |
 | ウィジェット | WidgetKit | iOS 14+対応。URLスキームのdeep linkでアプリを起動して録音を開始するSmallウィジェットを実装 |
 | ライブアクティビティ | ActivityKit | iOS 16.1+対応。録音中のロック画面・Dynamic Island表示（FR-19） |
@@ -143,7 +143,7 @@
                                 ↓
                    [Gemini API]
                    https://generativelanguage.googleapis.com
-                   /v1beta/models/gemini-2.5-flash:generateContent
+                   /v1beta/models/gemini-3.5-flash-lite:generateContent
                                 │
                                 ↓
 ┌───────────────────────────────│──────────────────────────┐
@@ -353,7 +353,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Services/SummarizationService.swift` | シングルトン・`@MainActor`。Gemini APIへの通信を担う。プロンプト組み立て（6分類判定・FR-05）・チャンク分割（30,000文字超）・`URLSession` でのPOST送信・レスポンスのJSONデコードを行う。`beginBackgroundTask`（`expirationHandler` 付き）で画面ロック中の実行猶予を確保する。HTTP 429 は `quotaExhausted` として区別する。`usageMetadata` を `UsageTracker` に記録する。Core Dataへの保存と `Recording.status`・`lastErrorDetail` の更新も担う |
 | `Services/AutoSummarizeService.swift` | アプリ起動時に一度だけ実行。クラウド文字起こし（FR-17）の完了がバックグラウンドで起きたために要約が連鎖実行されなかった録音（`status == "transcribed"` かつ要約なし）を拾い、`SummarizationService` を呼び出す（FR-18）。レート制限を考慮し並列実行せず1件ずつ順に処理する。設定の「自動要約」がOFFの場合は何もしない。`RecordingRecoveryService`（状態を戻すだけ）とは目的が異なるため別ファイルに分離している |
 | `Services/KeychainService.swift` | `kSecClassGenericPassword` を使ったKeychain CRUD（`save` / `load` / `delete`）を提供する静的クラス。アプリ全体で唯一のシークレット保存先 |
-| `Services/UsageTracker.swift` | Gemini APIレスポンスの `usageMetadata` から入力/出力トークン数を `UserDefaults` に累積し、公開単価（gemini-2.5-flash基準）から概算利用料金（円換算）を算出するシングルトン（FR-10） |
+| `Services/UsageTracker.swift` | Gemini APIレスポンスの `usageMetadata` から入力/出力トークン数を `UserDefaults` に累積し、公開単価（gemini-3.5-flash-lite基準）から概算利用料金（円換算）を算出するシングルトン（FR-10） |
 | `Services/RecordingRecoveryService.swift` | アプリ起動時に一度だけ実行。バックグラウンド実行猶予切れ等で `status` が `transcribing`/`summarizing` のまま取り残された録音を検知し、実データの有無に応じて `idle`/`transcribed`/`summarized` に復旧する（FR-15） |
 | `Services/RecordingSyncService.swift` | シングルトン（`.shared`）。`WCSessionDelegate` に準拠し、`activateSession()` で `WCSession.default.activate()` を呼び出す。`session(_:didReceive file:)` でApple Watchから転送されたファイルを `recordings/{recordingId}.m4a` へ同期的に移動し、`file.metadata` からCore DataのRecordingエンティティを作成する（`status: "idle"`。FR-20・保留中） |
 | `Services/PendingImportService.swift` | `importPendingFiles(context:)` がApp Groupコンテナ内の `PendingImports/` フォルダをスキャンし、各音声ファイルの再生時間を取得した上で `Documents/recordings/` へ移動、Core DataにRecordingエンティティを作成する（`status: "idle"`）。処理後は元ファイルを削除する（FR-21） |
@@ -460,13 +460,13 @@ iOSアプリのため `.env` ファイルは使用しない。シークレット
 
 | 項目 | 値 |
 |---|---|
-| エンドポイント | `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent` |
+| エンドポイント | `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent` |
 | 認証方式 | HTTPヘッダー `x-goog-api-key` |
 | HTTPメソッド | POST |
 | Content-Type | `application/json` |
 | リクエストボディ | `{"contents": [{"parts": [{"text": "プロンプト"}]}]}` |
 | レスポンス取得先 | `candidates[0].content.parts[0].text` |
-| モデル | `gemini-2.5-flash`（無料枠あり・高コンテキスト・日本語精度高） |
+| モデル | `gemini-3.5-flash-lite`（無料枠あり・高コンテキスト。日本語の精度は実地で未確認。`gemini-2.5-flash` の提供終了に伴い2026-12-23に変更） |
 | チャンク分割閾値 | 30,000文字（超えた場合は30,000文字ずつ分割して個別要約→統合） |
 
 ---

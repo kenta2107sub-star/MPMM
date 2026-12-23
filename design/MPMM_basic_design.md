@@ -474,7 +474,7 @@ MPMM/
 │  ┌──────────────────────────────────────┐  │
 │  │ クラウド（Gemini API）                  │  │
 │  │ 推定時間：1〜2分程度（回線速度により変動）  │  │
-│  │ 費用：約8円（概算）                      │  │
+│  │ 費用：約3円（概算）                      │  │
 │  │ ⚠️ 録音の音声データがGoogleのサーバーに   │  │
 │  │    送信されます                         │  │
 │  │ ⚠️ 実行中にアプリをApp Switcherで        │  │
@@ -504,7 +504,7 @@ MPMM/
 | `recordingId` | UUID | - | 対象録音のID |
 | `durationSeconds` | Double | `754` | 対象録音の長さ（秒） |
 | `onDeviceEstimateText` | String | `"約3分"` / `"初回のため未計測"` | NF-08の実測係数から算出 |
-| `cloudEstimateCostText` | String | `"約8円（概算）"` | FR-16の算出式から計算 |
+| `cloudEstimateCostText` | String | `"約3円（概算）"` | FR-16の算出式から計算 |
 | `isFirstCloudUse` | Bool | `true` | クラウド初回同意確認を出すかどうかの判定に使用 |
 
 #### ユーザー操作と画面の変化
