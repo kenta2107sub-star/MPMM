@@ -2708,6 +2708,21 @@ startElapsedTimer()
 
 `startLiveActivity`/`updateLiveActivity`は独自に`effectiveStartDate`/`pausedElapsedSeconds`を計算せず、`RecordingViewModel`が保持するこれらの値をそのまま`ContentState`に渡すように変更した。これにより、両者は常に同じ基準時刻から計算されるため、ズレは（丸め誤差程度を除き）発生しなくなる。
 
+### 8-9. 着信などによる録音の中断（FR-02 エラー②）
+
+`AudioRecorderService` は `AVAudioSession` の通知を受け、対象の録音IDを `interruptedRecordingId` で公開するだけにする。保存とアラートは `RecordingViewModel` が行う。
+
+| 担当 | 処理 |
+|---|---|
+| `AudioRecorderService.endsRecording(_:)` | 通知が録音の終了にあたるかを判定する。対象は割り込みの `.began` と `mediaServicesWereReset`。`.ended` と、理由が `appWasSuspended` の通知は除く |
+| `AudioRecorderService.interruptedRecordingId` | 録音中・一時停止中に中断されたとき、その録音IDを入れる。次の録音開始で `nil` に戻す |
+| `AudioRecorderService.recordedTime` | 録れていた秒数の控え。音量の取得時と一時停止時に更新する。中断後の `currentTime` は使えないため、音声の長さを読み込めないときに `finalDuration` へ渡す |
+| `RecordingViewModel.finishInterruptedRecording()` | `stopRecording(context:presentMethodChoice: false)` で保存し、`.interrupted` を `error` に入れる。全体を `beginBackgroundTask` で囲み、ライブアクティビティの終了まで待つ |
+
+`finishInterruptedRecording()` は、`interruptedRecordingId` の購読と、`startRecording(context:)` の最後の2か所から呼ぶ。録音の開始直後は `currentRecording` が未設定で、購読側だけでは中断を取りこぼすため。先に動いた方が `isRecording` を `false` にするので、二重には保存しない。
+
+`reconcileRecordingStopped` は、届いた値に加えて `recorderService.isRecording` も確認する。購読開始時の初期値（`false`）が録音開始後に遅れて届くと、外部からの停止と誤認して録音の情報を消すため。
+
 ---
 
 ## 9. Apple Watch連携（FR-20・保留中）

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreData
 
 enum AudioRecorderError: Error {
@@ -18,12 +19,36 @@ class AudioRecorderService: NSObject, ObservableObject {
     @Published private(set) var isPaused: Bool = false
     @Published private(set) var isRecording: Bool = false
 
-    private var recorder: AVAudioRecorder?
-    private var elapsedAtPause: Double = 0
-    private(set) var currentRecordingId: UUID?
+    // FR-02 エラー②：着信などで中断された録音のID。保存と通知はRecordingViewModelが行う。
+    @Published private(set) var interruptedRecordingId: UUID?
 
-    private override init() {
+    private var recorder: AVAudioRecorder?
+    // 録れていた秒数の控え。割り込みでOSがファイルを閉じた後は、recorder.currentTimeを使えない。
+    private var recordedTime: Double = 0
+    private(set) var currentRecordingId: UUID?
+    private var sessionObserver: AnyCancellable?
+
+    // アプリではsharedだけを使う。テストは録音部品を差し替えたサブクラスを作る。
+    override init() {
         super.init()
+        sessionObserver = NotificationCenter.default
+            .publisher(for: AVAudioSession.interruptionNotification)
+            .merge(with: NotificationCenter.default.publisher(for: AVAudioSession.mediaServicesWereResetNotification))
+            .filter(Self.endsRecording)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.recorder != nil else { return }
+                self.interruptedRecordingId = self.currentRecordingId
+            }
+    }
+
+    // MARK: - 録音の中断（FR-02 エラー②）
+    nonisolated static func endsRecording(_ notification: Notification) -> Bool {
+        if notification.name == AVAudioSession.mediaServicesWereResetNotification { return true }
+        let info = notification.userInfo
+        guard info?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return false }
+        // 1はappWasSuspended（アプリの休止）。iOS 16で非推奨のため値で比べる。
+        return info?[AVAudioSessionInterruptionReasonKey] as? UInt != 1
     }
 
     // MARK: - 権限確認（iOS 17+）
@@ -38,6 +63,8 @@ class AudioRecorderService: NSObject, ObservableObject {
             try session.setCategory(.playAndRecord,
                                     mode: .default,
                                     options: [.defaultToSpeaker, .allowBluetooth])
+            // 着信がバナー表示なら、電話に出るまで録音を止めない。使えなくても録音はできる。
+            try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
             try session.setActive(true)
         } catch {
             throw AudioRecorderError.sessionSetupFailed(error)
@@ -58,20 +85,12 @@ class AudioRecorderService: NSObject, ObservableObject {
             AVNumberOfChannelsKey: 1
         ]
         do {
-            let newRecorder = try AVAudioRecorder(url: fileURL, settings: settings)
-            newRecorder.isMeteringEnabled = true
-            // FR-01：開始できなかった録音を「録音中」と表示しない。
-            guard newRecorder.record() else { throw AudioRecorderError.recordingDidNotStart }
-            recorder = newRecorder
-            elapsedAtPause = 0
+            try begin(AVAudioRecorder(url: fileURL, settings: settings), recordingId: recordingId)
         } catch {
             try? FileManager.default.removeItem(at: fileURL)
-            try? session.setActive(false)
+            deactivateSession()
             throw AudioRecorderError.recorderInitFailed(error)
         }
-
-        currentRecordingId = recordingId
-        isRecording = true
 
         var resourceValues = URLResourceValues()
         resourceValues.isExcludedFromBackup = true
@@ -92,10 +111,28 @@ class AudioRecorderService: NSObject, ObservableObject {
         return recording
     }
 
+    func begin(_ newRecorder: AVAudioRecorder, recordingId: UUID) throws {
+        newRecorder.isMeteringEnabled = true
+        // FR-01：開始できなかった録音を「録音中」と表示しない。
+        guard newRecorder.record() else { throw AudioRecorderError.recordingDidNotStart }
+        recorder = newRecorder
+        recordedTime = 0
+        interruptedRecordingId = nil
+        currentRecordingId = recordingId
+        isRecording = true
+    }
+
+    private func deactivateSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false)
+        // 録音のための設定を、同じセッションを使う再生（FR-06）に残さない。
+        try? session.setPrefersNoInterruptionsFromSystemAlerts(false)
+    }
+
     // MARK: - 録音一時停止（FR-13）
     func pauseRecording(recordingId: UUID) {
         guard currentRecordingId == recordingId, let recorder else { return }
-        elapsedAtPause = recorder.currentTime
+        recordedTime = recorder.currentTime
         recorder.pause()
         isPaused = true
     }
@@ -103,6 +140,8 @@ class AudioRecorderService: NSObject, ObservableObject {
     // MARK: - 録音再開（FR-13）
     func resumeRecording(recordingId: UUID) {
         guard currentRecordingId == recordingId, let recorder else { return }
+        // FR-02 エラー②：中断後にrecord()を呼ぶと、保存前の音声ファイルを作り直すおそれがある。
+        guard interruptedRecordingId != recordingId else { return }
         // 通話中などで再開できなければ一時停止のままにし、録れていない時間を「録音中」と表示しない。
         guard recorder.record() else { return }
         isPaused = false
@@ -116,11 +155,11 @@ class AudioRecorderService: NSObject, ObservableObject {
         self.recorder = nil
         currentRecordingId = nil
         // currentTimeは停止前に読む。
-        let recordedTime = max(recorder.currentTime, elapsedAtPause)
+        let recordedTime = max(recorder.currentTime, self.recordedTime)
         recorder.stop()
         isPaused = false
         isRecording = false
-        try? AVAudioSession.sharedInstance().setActive(false)
+        deactivateSession()
 
         let asset = AVURLAsset(url: fileURL)
         let loaded = try? await asset.load(.duration).seconds
@@ -136,6 +175,7 @@ class AudioRecorderService: NSObject, ObservableObject {
     // MARK: - 音量レベル取得（波形アニメーション用）
     func currentAveragePower() -> Float {
         guard let recorder, recorder.isRecording else { return 0 }
+        recordedTime = recorder.currentTime
         recorder.updateMeters()
         let power = recorder.averagePower(forChannel: 0)
         return max(0, (power + 60) / 60)

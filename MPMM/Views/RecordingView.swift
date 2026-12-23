@@ -74,6 +74,12 @@ struct RecordingView: View {
             } message: {
                 Text("録音が短すぎます。もう一度お試しください。")
             }
+            // FR-02 エラー②：着信などによる中断
+            .alert("録音を終了しました", isPresented: interruptedBinding) {
+                Button("OK", role: .cancel) { dismiss() }
+            } message: {
+                Text("着信などで録音が中断されたため、ここまでの録音を保存しました。")
+            }
             // FR-17 エラー③：クラウド方式を選んだがAPIキーが未設定
             .alert("Gemini APIキーが未設定です", isPresented: $showAPIKeyAlert) {
                 Button("設定を開く") { showSettings = true }
@@ -195,6 +201,13 @@ struct RecordingView: View {
     private var durationZeroBinding: Binding<Bool> {
         Binding(
             get: { viewModel.error == .durationZero },
+            set: { if !$0 { viewModel.error = nil } }
+        )
+    }
+
+    private var interruptedBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.error == .interrupted },
             set: { if !$0 { viewModel.error = nil } }
         )
     }

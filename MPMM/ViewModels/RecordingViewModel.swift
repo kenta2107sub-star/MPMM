@@ -2,6 +2,7 @@ import SwiftUI
 import CoreData
 import ActivityKit
 import Combine
+import UIKit
 
 @MainActor
 class RecordingViewModel: ObservableObject {
@@ -17,11 +18,13 @@ class RecordingViewModel: ObservableObject {
     private(set) var pendingRecordingId: UUID?
     private(set) var pendingDuration: Double = 0
 
-    private let recorderService = AudioRecorderService.shared
+    private let recorderService: AudioRecorderService
     private var currentRecording: Recording?
+    private var recordingContext: NSManagedObjectContext?
     private var elapsedTimer: Timer?
     private var waveTimer: Timer?
     private var currentActivity: Activity<RecordingActivityAttributes>?
+    private var activityEnding: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
     // アプリ内の経過時間表示とLive Activityの経過時間表示を同じ基準時刻から計算するための共有状態。
@@ -32,7 +35,10 @@ class RecordingViewModel: ObservableObject {
 
     // FR-19：Live Activityの一時停止/再開・停止ボタンはAudioRecorderService.sharedを直接操作するため、
     // その変化をここで購読してアプリ内の状態（タイマー・UI）にも反映させる
-    init() {
+    init(recorderService: AudioRecorderService? = nil) {
+        let recorderService = recorderService ?? .shared
+        self.recorderService = recorderService
+
         recorderService.$isPaused
             .receive(on: DispatchQueue.main)
             .sink { [weak self] paused in
@@ -46,6 +52,14 @@ class RecordingViewModel: ObservableObject {
                 self?.reconcileRecordingStopped(recording)
             }
             .store(in: &cancellables)
+
+        recorderService.$interruptedRecordingId
+            .compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in await self?.finishInterruptedRecording() }
+            }
+            .store(in: &cancellables)
     }
 
     // MARK: - 録音開始（FR-01）
@@ -56,12 +70,15 @@ class RecordingViewModel: ObservableObject {
             return
         }
         do {
+            recordingContext = context
             currentRecording = try await recorderService.startRecording(context: context)
             isRecording = true
             recordingEffectiveStartDate = Date()
             pausedElapsedSeconds = 0
             startTimers()
             startLiveActivity()
+            // 録音の行を作っている間に中断されると、購読側はcurrentRecordingが無く処理できない。
+            await finishInterruptedRecording()
         } catch {
             self.error = .startFailed(error)
         }
@@ -105,6 +122,27 @@ class RecordingViewModel: ObservableObject {
         pendingDuration = duration
         shouldShowMethodSheet = true
         return true
+    }
+
+    // MARK: - 着信などによる録音の中断（FR-02 エラー②）
+    // 割り込みでOSが録音ファイルを閉じるため、再開せずにそこまでを保存する。
+    private func finishInterruptedRecording() async {
+        guard isRecording, let context = recordingContext,
+              let recordingId = currentRecording?.id,
+              recorderService.interruptedRecordingId == recordingId,
+              recorderService.currentRecordingId == recordingId else { return }
+
+        // 音声が止まるとアプリはすぐ休止され得る。
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "MPMM.interruptedRecording") {
+            UIApplication.shared.endBackgroundTask(bgTask)
+        }
+        defer { UIApplication.shared.endBackgroundTask(bgTask) }
+
+        await stopRecording(context: context, presentMethodChoice: false)
+        // 0秒の録音は削除済みで、エラー①が入っている。
+        if error == nil { error = .interrupted }
+        await activityEnding?.value
     }
 
     // MARK: - 選択した方式でバックグラウンド実行（FR-16の選択結果）
@@ -230,7 +268,8 @@ class RecordingViewModel: ObservableObject {
 
     private func reconcileRecordingStopped(_ recording: Bool) {
         // Live Activityの停止ボタンなど、stopRecording(context:)を経由しない停止を検知する
-        guard isRecording, !recording else { return }
+        // 購読開始時の初期値（false）が録音開始後に遅れて届くことがあるため、今の状態も確認する
+        guard isRecording, !recording, !recorderService.isRecording else { return }
         isRecording = false
         isPaused = false
         stopTimers()
@@ -273,7 +312,7 @@ class RecordingViewModel: ObservableObject {
     private func endLiveActivity() {
         guard let activity = currentActivity else { return }
         currentActivity = nil
-        Task {
+        activityEnding = Task {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
@@ -317,11 +356,13 @@ enum RecordingViewError: LocalizedError, Equatable {
     case startFailed(Error)
     case stopFailed(Error)
     case durationZero
+    case interrupted
 
     static func == (lhs: RecordingViewError, rhs: RecordingViewError) -> Bool {
         switch (lhs, rhs) {
         case (.permissionDenied, .permissionDenied): return true
         case (.durationZero, .durationZero): return true
+        case (.interrupted, .interrupted): return true
         default: return false
         }
     }
@@ -332,6 +373,7 @@ enum RecordingViewError: LocalizedError, Equatable {
         case .startFailed: return "録音の開始に失敗しました"
         case .stopFailed: return "録音の停止に失敗しました"
         case .durationZero: return "録音データがありません"
+        case .interrupted: return "録音が中断されました"
         }
     }
 }

@@ -712,6 +712,207 @@ final class RecordingControlTests: XCTestCase {
     }
 }
 
+// FR-02 エラー②：マイクを使わず、録音部品と通知を差し替えて中断を再現する。
+private final class StubRecorder: AVAudioRecorder {
+    var time: Double = 0
+    private var active = false
+
+    override var currentTime: TimeInterval { time }
+    override var isRecording: Bool { active }
+    override func record() -> Bool { active = true; return true }
+    override func pause() { active = false }
+    override func stop() { active = false }
+    override func updateMeters() {}
+    override func averagePower(forChannel channelNumber: Int) -> Float { -60 }
+
+    // OSが録音を止めてファイルを閉じた状態。
+    func interrupt() { active = false; time = 0 }
+}
+
+private final class StubRecorderService: AudioRecorderService {
+    let stub: StubRecorder
+    let recordingId = UUID()
+    var afterBegin: () async -> Void = {}
+
+    init(stub: StubRecorder) {
+        self.stub = stub
+        super.init()
+    }
+
+    override func requestPermission() async -> Bool { true }
+
+    override func startRecording(context: NSManagedObjectContext) async throws -> Recording {
+        try begin(stub, recordingId: recordingId)
+        await afterBegin()
+        let recording = Recording(context: context)
+        recording.id = recordingId
+        recording.filePath = stub.url.path
+        recording.status = RecordingStatus.recording.rawValue
+        try context.save()
+        return recording
+    }
+}
+
+@MainActor
+final class RecordingInterruptionTests: XCTestCase {
+    private var directory: URL!
+    private var persistence: PersistenceController!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        persistence = PersistenceController(inMemory: true)
+    }
+
+    override func tearDown() async throws {
+        persistence = nil
+        try FileManager.default.removeItem(at: directory)
+    }
+
+    func testInterruption_whileRecording_savesAudioRecordedSoFar() async throws {
+        let service = try makeService(readableSeconds: 2)
+        let viewModel = try await start(service)
+        service.stub.time = 2
+        _ = service.currentAveragePower()
+        service.stub.interrupt()
+
+        post(.began)
+        try await waitUntil { viewModel.error != nil }
+
+        XCTAssertEqual(viewModel.error, .interrupted)
+        XCTAssertFalse(viewModel.isRecording)
+        XCTAssertFalse(viewModel.shouldShowMethodSheet)
+        XCTAssertFalse(viewModel.shouldDismissAfterExternalStop)
+        try assertSaved(service, duration: 2)
+    }
+
+    func testInterruption_whilePaused_savesAudioRecordedSoFar() async throws {
+        let service = try makeService(readableSeconds: 1)
+        let viewModel = try await start(service)
+        service.stub.time = 1
+        viewModel.pauseRecording()
+        try await waitUntil { viewModel.isPaused }
+        service.stub.interrupt()
+
+        post(.began)
+        try await waitUntil { viewModel.error != nil }
+
+        XCTAssertEqual(viewModel.error, .interrupted)
+        XCTAssertFalse(viewModel.isPaused)
+        try assertSaved(service, duration: 1)
+    }
+
+    func testInterruption_unreadableAudio_isKeptWithRecordedTime() async throws {
+        let service = try makeService(readableSeconds: nil)
+        let viewModel = try await start(service)
+        service.stub.time = 7
+        _ = service.currentAveragePower()
+        service.stub.interrupt()
+
+        NotificationCenter.default.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        try await waitUntil { viewModel.error != nil }
+
+        XCTAssertEqual(viewModel.error, .interrupted)
+        try assertSaved(service, duration: 7)
+    }
+
+    func testInterruption_whileStartIsFinishing_isNotMissed() async throws {
+        let service = try makeService(readableSeconds: 1)
+        service.afterBegin = { [weak self, weak service] in
+            self?.post(.began)
+            try? await self?.waitUntil { service?.interruptedRecordingId != nil }
+            // 保存前に「再開」を押しても、閉じたファイルへ録音し直さない。
+            service?.stub.interrupt()
+            if let service { service.resumeRecording(recordingId: service.recordingId) }
+            XCTAssertEqual(service?.stub.isRecording, false)
+        }
+        let viewModel = RecordingViewModel(recorderService: service)
+        await viewModel.startRecording(context: persistence.viewContext)
+
+        XCTAssertEqual(viewModel.error, .interrupted)
+        try assertSaved(service, duration: 1)
+    }
+
+    func testInterruption_withoutAudio_removesRecording() async throws {
+        let service = try makeService(readableSeconds: nil)
+        let viewModel = try await start(service)
+
+        post(.began)
+        try await waitUntil { viewModel.error != nil }
+
+        XCTAssertEqual(viewModel.error, .durationZero)
+        XCTAssertEqual(try persistence.viewContext.count(for: Recording.fetchRequest()), 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: service.stub.url.path))
+    }
+
+    func testUnrelatedNotifications_keepRecording() async throws {
+        let service = try makeService(readableSeconds: 1)
+        post(.began)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNil(service.interruptedRecordingId)
+
+        let viewModel = try await start(service)
+        post(.ended)
+        post(.began, reason: 1)
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertNil(service.interruptedRecordingId)
+        XCTAssertTrue(viewModel.isRecording)
+        XCTAssertNil(viewModel.error)
+        await viewModel.stopRecording(context: persistence.viewContext, presentMethodChoice: false)
+    }
+
+    // MARK: - 補助
+
+    private func makeService(readableSeconds: Double?) throws -> StubRecorderService {
+        let url = directory.appendingPathComponent("\(UUID().uuidString).wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        let settings: [String: Any] = [AVFormatIDKey: Int(kAudioFormatLinearPCM), AVSampleRateKey: 8000.0,
+                                       AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16]
+        let stub = try StubRecorder(url: url, settings: settings)
+        if let readableSeconds {
+            let frames = AVAudioFrameCount(readableSeconds * 8000)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+            buffer.frameLength = frames
+            try AVAudioFile(forWriting: url, settings: settings).write(from: buffer)
+        } else {
+            try Data("broken".utf8).write(to: url)
+        }
+        return StubRecorderService(stub: stub)
+    }
+
+    private func start(_ service: StubRecorderService) async throws -> RecordingViewModel {
+        let viewModel = RecordingViewModel(recorderService: service)
+        await viewModel.startRecording(context: persistence.viewContext)
+        XCTAssertTrue(viewModel.isRecording)
+        XCTAssertNil(viewModel.error)
+        return viewModel
+    }
+
+    private func post(_ type: AVAudioSession.InterruptionType, reason: UInt = 0) {
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [
+            AVAudioSessionInterruptionTypeKey: type.rawValue, AVAudioSessionInterruptionReasonKey: reason
+        ])
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<250 where !condition() {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(condition(), "5秒以内に条件を満たさなかった")
+    }
+
+    private func assertSaved(_ service: StubRecorderService, duration: Double) throws {
+        let recordings = try persistence.viewContext.fetch(Recording.fetchRequest()) as? [Recording]
+        XCTAssertEqual(recordings?.count, 1)
+        let recording = try XCTUnwrap(recordings?.first)
+        XCTAssertEqual(recording.statusEnum, .idle)
+        XCTAssertEqual(recording.duration, duration, accuracy: 0.05)
+        XCTAssertFalse(recording.hasChanges)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: service.stub.url.path))
+    }
+}
+
 final class ServiceLogicTests: XCTestCase {
     func testFinalDuration_keepsAudioWhenDurationCannotBeLoaded() {
         // FR-02：0秒を返すと呼び出し元が録音を削除する。
