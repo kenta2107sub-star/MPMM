@@ -478,16 +478,23 @@ class AudioPlayerService: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
 ### 2-4. TranscriptionService.swift
 
+モデルの準備（FR-00）は、保存済みのモデルがあれば通信しない。
+
+- `WhisperKit(model:)` は、モデルが保存済みでも配布元（Hugging Face）へファイルの一覧を取りに行く。起動のたびに呼ぶと、返事が来るまでオーバーレイが出続け、圏外では必ず失敗する
+- 準備に成功したら、保存先を書類フォルダからの相対パスで `UserDefaults` に覚える。キーにモデル名を含め、モデルを変えたときに古い保存先を使わない
+- 次回は、覚えた保存先に必要なファイルが揃っていれば `modelFolder` を渡して作る。`load: false` を付けないと、起動時に約1GBの読み込みが始まる。読み込みは最初の文字起こしのときにWhisperKitが行う
+- `isInitializing`（オーバーレイの表示条件）は、ダウンロードの呼び出し中だけ `true` にする
+
 ```swift
 import Foundation
 import CoreData
+import UIKit
 import WhisperKit
 
-// WhisperKit の初期化失敗エラー
 enum TranscriptionServiceError: Error {
     case modelNotReady
     case fileNotFound(String)
-    case whisperKitFailed(Error)
+    case transcriptionFailed(Error)
 }
 
 @MainActor
@@ -498,95 +505,159 @@ class TranscriptionService: ObservableObject {
     @Published var isInitializing: Bool = false
 
     private var whisperKit: WhisperKit?
-    private var currentModelName: String = ""
+    private var initialization: Task<Void, Error>?
+    private let defaults: UserDefaults
+    private let documentsDirectory: URL
+    private let downloadModel: @MainActor () async throws -> WhisperKit
 
-    private init() {}
+    private static let modelName = "openai_whisper-large-v3_turbo"
+    // モデルを変えたときに古い保存先を使わないよう、モデル名を含める。
+    private static let modelFolderKey = "whisperModelFolder.\(modelName)"
+    private static let requiredModelFiles = ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc", "TextDecoder.mlmodelc"]
 
-    // MARK: - モデル初期化（FR-00 / FR-10 モデル変更時）
-    // MPMMApp の .task { } 内で呼び出す。モデル変更後に transcribe() から自動呼び出しもされる
-    func initialize() async throws {
-        let modelName = UserDefaults.standard.string(forKey: "whisperModel")
-            ?? "openai_whisper-small"
-        currentModelName = modelName
-        isInitializing = true
-        defer { isInitializing = false }
-        do {
-            whisperKit = try await WhisperKit(model: modelName)
-            isModelReady = true
-        } catch {
-            print("[WhisperKit Init Error]: \(error.localizedDescription)")
-            throw error
+    init(
+        defaults: UserDefaults = .standard,
+        documentsDirectory: URL = .documentsDirectory,
+        downloadModel: @escaping @MainActor () async throws -> WhisperKit = {
+            try await WhisperKit(model: TranscriptionService.modelName)
         }
+    ) {
+        self.defaults = defaults
+        self.documentsDirectory = documentsDirectory
+        self.downloadModel = downloadModel
+    }
+
+    // 保存済みのモデルを通信せずに使う。load: falseを付けないと、ここで約1GBの読み込みが始まる。
+    // 読み込みは、最初の文字起こしのときにWhisperKitが行う。
+    static func openSavedModel(at folder: URL) async throws -> WhisperKit {
+        try await WhisperKit(modelFolder: folder.path, load: false)
+    }
+
+    // MARK: - 初期化（FR-00）
+    func initialize() async throws {
+        guard !isModelReady else { return }
+        // FR-00：起動時の準備中に文字起こしが始まっても、約950MBのモデルを二重に読み込まず同じ処理の完了を待つ。
+        if let initialization { return try await initialization.value }
+        let task = Task {
+            defer {
+                isInitializing = false
+                initialization = nil
+            }
+            if let folder = savedModelFolder() {
+                whisperKit = try await Self.openSavedModel(at: folder)
+            } else {
+                // WhisperKit(model:)は保存済みでも配布元へ一覧を取りに行くため、待つ間は操作を止める。
+                isInitializing = true
+                let downloaded = try await downloadModel()
+                rememberModelFolder(downloaded.modelFolder)
+                whisperKit = downloaded
+            }
+            isModelReady = true
+        }
+        initialization = task
+        try await task.value
+    }
+
+    private func savedModelFolder() -> URL? {
+        guard let path = defaults.string(forKey: Self.modelFolderKey) else { return nil }
+        let folder = documentsDirectory.appendingPathComponent(path, isDirectory: true)
+        let isComplete = Self.requiredModelFiles.allSatisfy {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path)
+        }
+        return isComplete ? folder : nil
+    }
+
+    // アプリの更新で書類フォルダの絶対パスが変わるため、書類フォルダからの相対パスで覚える。
+    private func rememberModelFolder(_ folder: URL?) {
+        let base = documentsDirectory.path + "/"
+        guard let path = folder?.path, path.hasPrefix(base) else { return }
+        defaults.set(String(path.dropFirst(base.count)), forKey: Self.modelFolderKey)
     }
 
     // MARK: - 文字起こし実行（FR-04）
     func transcribe(recordingId: UUID, context: NSManagedObjectContext) async throws {
-        // FR-10：設定で whisperModel が変更されていた場合、再初期化する
-        let latestModelName = UserDefaults.standard.string(forKey: "whisperModel")
-            ?? "openai_whisper-small"
-        if latestModelName != currentModelName || whisperKit == nil {
-            try await initialize()
-        }
-        guard let whisperKit, isModelReady else {
+        if !isModelReady { try await initialize() }
+        guard let whisperKit else {
             throw TranscriptionServiceError.modelNotReady
         }
 
-        // filePath 取得
-        guard let recording = await context.perform({
+        // バックグラウンド処理時間をiOSにリクエスト（最大約3分）
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "MPMM.transcription") {
+            UIApplication.shared.endBackgroundTask(bgTask)
+        }
+        defer { UIApplication.shared.endBackgroundTask(bgTask) }
+
+        let input: (objectID: NSManagedObjectID, filePath: String, duration: Double)? = try await context.perform {
             let req = NSFetchRequest<Recording>(entityName: "Recording")
             req.predicate = NSPredicate(format: "id == %@", recordingId as CVarArg)
             req.fetchLimit = 1
-            return try? context.fetch(req).first
-        }) else { return }
-
-        let filePath = recording.filePath ?? ""
-        guard FileManager.default.fileExists(atPath: filePath) else {
-            await context.perform {
+            guard let recording = try context.fetch(req).first else { return nil }
+            let filePath = recording.audioFilePath ?? ""
+            guard FileManager.default.fileExists(atPath: filePath) else {
                 recording.status = RecordingStatus.error.rawValue
+                recording.lastErrorDetail = "音声ファイルが見つかりません。"
                 try? context.save()
+                throw TranscriptionServiceError.fileNotFound(filePath)
             }
-            print("[FR-04 Error]: File not found at \(filePath)")
-            throw TranscriptionServiceError.fileNotFound(filePath)
-        }
-
-        // status: transcribing
-        await context.perform {
             recording.status = RecordingStatus.transcribing.rawValue
-            try? context.save()
+            recording.lastErrorDetail = nil
+            try context.save()
+            return (recording.objectID, filePath, recording.duration)
         }
+        guard let input else { return }
 
-        // WhisperKit 実行
-        // ⚠️ メソッドシグネチャは WhisperKit パッケージ追加後に Xcode のオートコンプリートで確認すること
-        // 以下は WhisperKit 0.9 時点の API。バージョンによって引数名が変わる可能性あり。
-        do {
-            let results = try await whisperKit.transcribe(audioPath: filePath,
-                                                          language: "ja")
-            let text = results.compactMap { $0.text }.joined()
+        // NF-08：処理時間を計測し、FR-16の推定時間表示に使う実測係数として記録する
+        let startTime = Date()
 
-            // Transcription を upsert（NF-05）
-            await context.perform {
-                if let existing = Transcription.fetch(for: recordingId, context: context) {
-                    existing.text = text
-                    existing.isEdited = false
-                    existing.createdAt = Date()
-                } else {
-                    let t = Transcription(context: context)
-                    t.id = UUID()
-                    t.recordingId = recordingId
-                    t.text = text
-                    t.createdAt = Date()
-                    t.isEdited = false
-                }
-                recording.status = RecordingStatus.transcribed.rawValue
-                try? context.save()
-            }
-        } catch {
-            await context.perform {
-                recording.status = RecordingStatus.error.rawValue
-                try? context.save()
-            }
+        let decodeOptions = DecodingOptions(language: "ja")
+        let results = await whisperKit.transcribe(audioPaths: [input.filePath], decodeOptions: decodeOptions)
+        let text = results.compactMap { $0 }.flatMap { $0 }.map { $0.text }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let elapsed = Date().timeIntervalSince(startTime)
+        let saved = try await Self.saveResult(text, for: input.objectID, context: context)
+        guard saved else { return }
+
+        TranscriptionEstimator.recordOnDeviceSample(durationSeconds: input.duration, elapsedSeconds: elapsed)
+
+        if text.isEmpty {
+            let error = NSError(domain: "WhisperKit", code: -1, userInfo: [NSLocalizedDescriptionKey: "文字起こし結果が空でした"])
             print("[WhisperKit Error]: \(error.localizedDescription)")
-            throw TranscriptionServiceError.whisperKitFailed(error)
+            throw TranscriptionServiceError.transcriptionFailed(error)
+        }
+    }
+
+    // FR-04 / FR-12：処理中に削除された録音へ、結果やエラー状態を保存しない。
+    static func saveResult(_ text: String, for recordingObjectID: NSManagedObjectID, context: NSManagedObjectContext) async throws -> Bool {
+        try await context.perform {
+            let request = NSFetchRequest<Recording>(entityName: "Recording")
+            request.predicate = NSPredicate(format: "SELF == %@", recordingObjectID)
+            request.fetchLimit = 1
+            guard let recording = try context.fetch(request).first,
+                  let recordingId = recording.id else { return false }
+
+            if text.isEmpty {
+                recording.status = RecordingStatus.error.rawValue
+                recording.lastErrorDetail = "文字起こしに失敗しました。もう一度試してください。"
+                try context.save()
+                return true
+            }
+            if let existing = Transcription.fetch(for: recordingId, context: context) {
+                existing.text = text
+                existing.isEdited = false
+                existing.createdAt = Date()
+            } else {
+                let t = Transcription(context: context)
+                t.id = UUID()
+                t.recordingId = recordingId
+                t.text = text
+                t.createdAt = Date()
+                t.isEdited = false
+            }
+            recording.status = RecordingStatus.transcribed.rawValue
+            recording.lastErrorDetail = nil
+            try context.save()
+            return true
         }
     }
 }
@@ -1871,7 +1942,7 @@ enum TranscriptionMethod {
 5. `AutoSummarizeService.summarizePendingTranscriptions(context:)`（FR-18）
    クラウド方式（FR-17）完了後に連鎖実行されなかった要約を拾う。復旧（手順2）の直後に `AutoSummarizeService.didFinishLaunchRecovery` を `true` にし、それまでは要約を始めない
 6. `transcriptionService.initialize()`（FR-00）
-   WhisperKitモデルを初期化する
+   WhisperKitモデルを使える状態にする。保存済みなら通信せず、オーバーレイも出さない（2-4節）
 
 起動後は、`UIApplication.didBecomeActiveNotification` を受けるたびに手順5と同じ処理を呼ぶ（FR-18）。
 

@@ -1237,9 +1237,10 @@ final class ServiceLogicTests: XCTestCase {
     }
 
     @MainActor
-    func testInitialize_sharesOneModelLoadAndAllowsRetry() async {
+    func testInitialize_sharesOneModelLoadAndAllowsRetry() async throws {
         var loads = 0
-        let service = TranscriptionService(loadModel: {
+        let (defaults, documents) = try makeModelStorage()
+        let service = TranscriptionService(defaults: defaults, documentsDirectory: documents, downloadModel: {
             loads += 1
             try await Task.sleep(nanoseconds: 50_000_000)
             throw URLError(.notConnectedToInternet)
@@ -1255,5 +1256,92 @@ final class ServiceLogicTests: XCTestCase {
         try? await service.initialize()
         XCTAssertEqual(loads, 2)
         XCTAssertFalse(service.isModelReady)
+    }
+
+    @MainActor
+    func testInitialize_usesSavedModelWithoutOverlay() async throws {
+        // FR-00：2回目以降の起動。アプリの更新で書類フォルダの場所が変わった場合も含む。
+        let (defaults, documents) = try makeModelStorage()
+        var downloads = 0
+        let makeService: @MainActor (URL) -> TranscriptionService = { documents in
+            TranscriptionService(defaults: defaults, documentsDirectory: documents, downloadModel: {
+                downloads += 1
+                return try await TranscriptionService.openSavedModel(at: Self.modelFolder(in: documents))
+            })
+        }
+        try await makeService(documents).initialize()
+        XCTAssertEqual(downloads, 1)
+
+        let moved = documents.deletingLastPathComponent().appendingPathComponent("moved", isDirectory: true)
+        try FileManager.default.moveItem(at: documents, to: moved)
+        let relaunched = makeService(moved)
+        var overlay: [Bool] = []
+        let observation = relaunched.$isInitializing.sink { overlay.append($0) }
+        try await relaunched.initialize()
+        observation.cancel()
+
+        XCTAssertEqual(downloads, 1)
+        XCTAssertFalse(overlay.contains(true))
+        XCTAssertTrue(relaunched.isModelReady)
+    }
+
+    @MainActor
+    func testInitialize_downloadsAgainWhenSavedModelIsIncomplete() async throws {
+        // FR-00
+        for missing in Self.modelFiles {
+            let (defaults, documents) = try makeModelStorage()
+            let folder = Self.modelFolder(in: documents)
+            var downloads = 0
+            let makeService: @MainActor () -> TranscriptionService = {
+                TranscriptionService(defaults: defaults, documentsDirectory: documents, downloadModel: {
+                    downloads += 1
+                    return try await TranscriptionService.openSavedModel(at: folder)
+                })
+            }
+            try await makeService().initialize()
+            try FileManager.default.removeItem(at: folder.appendingPathComponent(missing))
+
+            try await makeService().initialize()
+            XCTAssertEqual(downloads, 2, missing)
+        }
+    }
+
+    @MainActor
+    func testInitialize_doesNotRememberFailedDownload() async throws {
+        // FR-00：途中までのファイルが残っていても、完了していないモデルは使わない。
+        let (defaults, documents) = try makeModelStorage()
+        var downloads = 0
+        for _ in 0..<2 {
+            let service = TranscriptionService(defaults: defaults, documentsDirectory: documents, downloadModel: {
+                downloads += 1
+                throw URLError(.networkConnectionLost)
+            })
+            try? await service.initialize()
+            XCTAssertFalse(service.isModelReady)
+        }
+        XCTAssertEqual(downloads, 2)
+    }
+
+    private static let modelFiles = ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc", "TextDecoder.mlmodelc"]
+
+    private static func modelFolder(in documents: URL) -> URL {
+        documents.appendingPathComponent("huggingface/models/test/whisper", isDirectory: true)
+    }
+
+    // 本物のモデルと設定には触れず、空のフォルダと専用のUserDefaultsを使う。
+    private func makeModelStorage() throws -> (UserDefaults, URL) {
+        let id = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        for file in Self.modelFiles {
+            try FileManager.default.createDirectory(
+                at: Self.modelFolder(in: documents).appendingPathComponent(file), withIntermediateDirectories: true)
+        }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        addTeardownBlock {
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: root)
+        }
+        return (defaults, documents)
     }
 }

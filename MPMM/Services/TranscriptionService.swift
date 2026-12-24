@@ -18,30 +18,72 @@ class TranscriptionService: ObservableObject {
 
     private var whisperKit: WhisperKit?
     private var initialization: Task<Void, Error>?
-    private let loadModel: @MainActor () async throws -> WhisperKit
+    private let defaults: UserDefaults
+    private let documentsDirectory: URL
+    private let downloadModel: @MainActor () async throws -> WhisperKit
 
-    init(loadModel: @escaping @MainActor () async throws -> WhisperKit = {
-        try await WhisperKit(model: "openai_whisper-large-v3_turbo")
-    }) {
-        self.loadModel = loadModel
+    private static let modelName = "openai_whisper-large-v3_turbo"
+    // モデルを変えたときに古い保存先を使わないよう、モデル名を含める。
+    private static let modelFolderKey = "whisperModelFolder.\(modelName)"
+    private static let requiredModelFiles = ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc", "TextDecoder.mlmodelc"]
+
+    init(
+        defaults: UserDefaults = .standard,
+        documentsDirectory: URL = .documentsDirectory,
+        downloadModel: @escaping @MainActor () async throws -> WhisperKit = {
+            try await WhisperKit(model: TranscriptionService.modelName)
+        }
+    ) {
+        self.defaults = defaults
+        self.documentsDirectory = documentsDirectory
+        self.downloadModel = downloadModel
     }
 
-    // MARK: - 初期化（モデルのダウンロード・ロード）
+    // 保存済みのモデルを通信せずに使う。load: falseを付けないと、ここで約1GBの読み込みが始まる。
+    // 読み込みは、最初の文字起こしのときにWhisperKitが行う。
+    static func openSavedModel(at folder: URL) async throws -> WhisperKit {
+        try await WhisperKit(modelFolder: folder.path, load: false)
+    }
+
+    // MARK: - 初期化（FR-00）
     func initialize() async throws {
         guard !isModelReady else { return }
         // FR-00：起動時の準備中に文字起こしが始まっても、約950MBのモデルを二重に読み込まず同じ処理の完了を待つ。
         if let initialization { return try await initialization.value }
         let task = Task {
-            isInitializing = true
             defer {
                 isInitializing = false
                 initialization = nil
             }
-            whisperKit = try await loadModel()
+            if let folder = savedModelFolder() {
+                whisperKit = try await Self.openSavedModel(at: folder)
+            } else {
+                // WhisperKit(model:)は保存済みでも配布元へ一覧を取りに行くため、待つ間は操作を止める。
+                isInitializing = true
+                let downloaded = try await downloadModel()
+                rememberModelFolder(downloaded.modelFolder)
+                whisperKit = downloaded
+            }
             isModelReady = true
         }
         initialization = task
         try await task.value
+    }
+
+    private func savedModelFolder() -> URL? {
+        guard let path = defaults.string(forKey: Self.modelFolderKey) else { return nil }
+        let folder = documentsDirectory.appendingPathComponent(path, isDirectory: true)
+        let isComplete = Self.requiredModelFiles.allSatisfy {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path)
+        }
+        return isComplete ? folder : nil
+    }
+
+    // アプリの更新で書類フォルダの絶対パスが変わるため、書類フォルダからの相対パスで覚える。
+    private func rememberModelFolder(_ folder: URL?) {
+        let base = documentsDirectory.path + "/"
+        guard let path = folder?.path, path.hasPrefix(base) else { return }
+        defaults.set(String(path.dropFirst(base.count)), forKey: Self.modelFolderKey)
     }
 
     // MARK: - 文字起こし実行（FR-04）

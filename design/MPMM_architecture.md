@@ -175,7 +175,7 @@
 | 録音開始 | `AudioRecorderService.startRecording()` | `AVAudioApplication.requestRecordPermission` |
 | 録音停止 | `AudioRecorderService.stopRecording()` | - |
 | 文字起こし | `TranscriptionService.transcribe(recordingId:)` | 不要（オンデバイス） |
-| WhisperKit初期化 | `TranscriptionService.initialize()` | 不要（初回のみモデルDL） |
+| WhisperKit初期化 | `TranscriptionService.initialize()` | 不要（初回のみモデルDL。2回目以降は通信しない） |
 | 要約 | `SummarizationService.summarize(recordingId:)` | Gemini APIキー（Keychain） |
 | APIキー読み出し | `KeychainService.load(key:)` | - |
 | ウィジェット起動 | `mpmm://startRecording` deep link | - |
@@ -348,7 +348,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Activity/RecordingControlIntents.swift` | `LiveActivityIntent` に準拠した `ToggleRecordingPauseIntent`・`StopRecordingIntent` を定義する。`perform()` はメインアプリのプロセス内で実行され、`AudioRecorderService.shared` を直接操作する。こちらもメイン・Widget両ターゲットへの追加が必須（`LiveActivityIntent`の実行はintentがアプリ本体のバンドルにも含まれていることが前提のため）。ただし`perform()`内で参照する`AudioRecorderService`・`PersistenceController`・`RecordingViewModel`はメインアプリターゲットにしか存在しないため、`#if APP_TARGET`で区切る（MPMMターゲットの`SWIFT_ACTIVE_COMPILATION_CONDITIONS`に`APP_TARGET`を追加し、Widget Extensionターゲットには追加しない。実機ビルドで検証済み：これがないとWidget Extension側のコンパイルが失敗する） |
 | `MPMMWidget/RecordingLiveActivityWidget.swift` | `ActivityConfiguration<RecordingActivityAttributes>` を定義する。ロック画面表示（経過時間・状態アイコン・ボタン）とDynamic Island（`DynamicIsland` の `.compactLeading`/`.compactTrailing`/`.minimal`）の両方を実装する |
 | `Services/AudioPlayerService.swift` | `AVAudioPlayer` のライフサイクルを管理する。再生・一時停止・停止・シーク・再生完了コールバック（`AVAudioPlayerDelegate`）を担う |
-| `Services/TranscriptionService.swift` | WhisperKitのシングルトンインスタンスを保持する。`initialize()` で `openai_whisper-large-v3_turbo` 固定でモデルを初期化し、`transcribe(recordingId:)` で文字起こしを実行する。`UIApplication.shared.beginBackgroundTask` でバックグラウンド実行猶予を確保する。Core Dataへの保存と `Recording.status` の更新も担う。`@MainActor` で `PersistenceController.shared.viewContext` を使用する |
+| `Services/TranscriptionService.swift` | WhisperKitのシングルトンインスタンスを保持する。`initialize()` で `openai_whisper-large-v3_turbo` 固定でモデルを初期化し（準備に成功した保存先を `UserDefaults` に覚え、次回からは通信せずに使う。`isInitializing` はダウンロードの呼び出し中だけ `true`。FR-00）、`transcribe(recordingId:)` で文字起こしを実行する。`UIApplication.shared.beginBackgroundTask` でバックグラウンド実行猶予を確保する。Core Dataへの保存と `Recording.status` の更新も担う。`@MainActor` で `PersistenceController.shared.viewContext` を使用する |
 | `Services/CloudTranscriptionService.swift` | シングルトン（`.shared`）。`URLSessionConfiguration.background` で構成したセッションを使い、音声をbase64で埋め込んだリクエストをGemini APIへアップロードする（FR-17）。74MBを超える音声は、送信用に軽くしたコピー（AAC・モノラル・16kHz・32kbps）を作って送る。アプリ終了後の転送完了にも対応するため、taskIdentifier→recordingIdの対応表を`UserDefaults`に永続化し、`reattachSession()`で復元する。アップロード用の一時ファイルは `Application Support/PendingUploads/` に置き（tmpはバックグラウンド中に消去されるため）、iCloudバックアップから除外する。`cleanupOrphanedPendingUploads()` で起動時に孤立ファイルを掃除する |
 | `Services/TranscriptionEstimator.swift` | 録音時間から、オンデバイス方式の推定処理時間（NF-08で自己計測した実測レートを使用）とクラウド方式の概算費用（円）を算出する。`TranscriptionMethodSheetView` の表示専用（FR-16） |
 | `Services/SummarizationService.swift` | シングルトン・`@MainActor`。Gemini APIへの通信を担う。プロンプト組み立て（6分類判定・FR-05）・チャンク分割（30,000文字超）・`URLSession` でのPOST送信・レスポンスのJSONデコードを行う。`beginBackgroundTask`（`expirationHandler` 付き）で画面ロック中の実行猶予を確保する。HTTP 429 は `quotaExhausted` として区別する。`usageMetadata` を `UsageTracker` に記録する。Core Dataへの保存と `Recording.status`・`lastErrorDetail` の更新も担う |
