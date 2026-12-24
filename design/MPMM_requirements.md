@@ -389,6 +389,7 @@ FR-16 確認（クラウド方式・初回選択時のみ）：
 6. `URLSessionConfiguration.background(withIdentifier:)` で構成したbackground URLSessionを使い、`generateContent` エンドポイントへ音声データ＋「この音声を一字一句正確に日本語で文字起こししてください」という指示テキストを含むリクエストをアップロードタスクとして送信する
    - mime_typeは `audio/mp4`（m4aファイル）を指定する。実機スパイクテストで正しく解析されることを確認済み（2026-07-13）
    - `generationConfig.thinkingConfig.thinkingLevel` を `MINIMAL` に設定し、thinkingを最小にする。文字起こしは推論不要なタスクのため（コスト削減）。Gemini 3系では `thinkingBudget` に代えて `thinkingLevel` を使う
+   - 送っている途中で録音が削除されたら、送信を取り消す（FR-12）
 7. アプリが起動中の場合はレスポンス完了後に即座に後続処理（ステップ8）へ進む。アプリがバックグラウンド・終了状態で転送が完了した場合は、iOSがアプリをバックグラウンドで起動し `handleEventsForBackgroundURLSession` 経由で後続処理を実行する
 8. レスポンスJSONから `candidates[0].content.parts[0].text` を取得する
    - 取得失敗 → FR-05 エラー③と同様の扱い
@@ -566,7 +567,7 @@ FR-00 エラー①：WhisperKit初期化失敗
 6. Recordingの `status` を `"summarizing"` に更新する
 7. テキスト長を確認する
    - 30,000文字以下 → プロンプトに `{transcription_text}` を埋め込む。ステップ8へ
-   - 30,000文字超 → 30,000文字ずつに分割し、各チャンクを個別にステップ8〜10で処理して要約テキスト群を生成する。全チャンク完了後、チャンク分割プロンプトで再度Gemini APIを呼び出して1つに統合する
+   - 30,000文字超 → 30,000文字ずつに分割し、各チャンクを個別にステップ8〜10で処理して要約テキスト群を生成する。全チャンク完了後、チャンク分割プロンプトで再度Gemini APIを呼び出して1つに統合する。1回送るごとに録音が残っているかを確かめ、削除されていれば残りを送らずに終える（FR-12）
 8. `URLSession.shared.data(for: request)` で Gemini APIへPOSTリクエストを送る
    - エンドポイント：`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`（認証はHTTPヘッダー `x-goog-api-key`）
    - HTTPメソッド：POST
@@ -914,6 +915,10 @@ SCR-04 設定画面：
    c. `FileManager.default.removeItem(atPath: recording.filePath)` で音声ファイルを削除する
    d. Core Dataから Recordingエンティティを削除する
    e. Core Dataの変更を保存する（`context.save()`）
+   f. Geminiへの送信が残っていれば止める（削除に失敗して録音が残った場合は止めない）
+      - クラウド文字起こし（FR-17）の音声を送っている途中 → その送信を取り消す。直後にアプリが終了して取り消せなかった場合は、次回起動時に取り消す
+      - 音声を送り終えて結果を待っている → 取り消さない。音声は届いていて取り戻せず、取り消すと使用量（FR-10）を記録できない。結果の本文は保存しない
+      - 長い文字起こしを分けて要約している途中（FR-05） → 次の分から送らない
 4. SCR-02 から呼び出した場合 → SCR-01 へ遷移する
 5. SCR-01 から呼び出した場合 → 一覧を自動更新する（`@FetchRequest` により自動反映）
 

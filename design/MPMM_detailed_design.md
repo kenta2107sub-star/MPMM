@@ -697,6 +697,7 @@ TranscriptionEstimator.recordOnDeviceSample(durationSeconds: recording.duration,
 - **`pendingTasks` はUserDefaultsに永続化する（コードレビュー🔴1対応）**：`pendingTasks`（taskIdentifier→recordingIdの対応表）はプロセスのメモリ上にしか存在しない。アプリが完全終了した状態で転送が完了すると、新しいプロセスの `pendingTasks` は空になり、どのRecordingへの結果か判別できず結果が握りつぶされる。taskを開始した時点でこの対応表もUserDefaultsに書き出し、`reattachSession()` で読み戻す
 - **`PendingUploads` はiCloudバックアップから除外する（コードレビュー🔴4対応・NF-02）**：一時ファイルにはbase64エンコードした音声データが含まれるため、`Documents/recordings/` の音声本体と同様に `isExcludedFromBackup` を設定する
 - **起動時に孤立した一時ファイルを掃除する（コードレビュー🟡4対応）**：転送完了イベントが二度と届かなかった場合、`PendingUploads` 内のファイルが残り続ける（`pendingFileURLs` はプロセスをまたいで永続化されないため、精密な削除ができない）。作成から1時間以上経過したファイルを孤立とみなして削除する `cleanupOrphanedPendingUploads()` を用意し、アプリ起動時に呼び出す（4-2節参照）
+- **録音を削除したら送信を取り消す（FR-12・2026-12-24追加）**：送信はOSに預けてあり、録音を消しても止まらない。`cancelOrphanedUploads(context:)` が、録音がもう無く、まだ送り終えていないタスクを `cancel()` する。削除の成功後と起動時に呼ぶ。IDを指定して止める形にしないのは、削除の直後にアプリが終了した場合も、起動時に同じ処理で拾えるようにするため。送り終えたかどうかは `countOfBytesSent` と `countOfBytesExpectedToSend` で判断する。録音の有無を読めなかったときは取り消さない。取り消しでも `urlSession(_:task:didCompleteWithError:)` が呼ばれるため、送信用ファイルと対応表の片付けは既存の処理が行う
 - **`context` をプロパティとして保持しない（コードレビュー🟡2対応）**：以前は `transcribe()` で受け取った `context` をプロパティに保存し、デリゲートコールバック側で使い回していた。書き換え可能な共有状態となり設計上の罠になるため廃止し、`handleSuccess`/`handleFailure` では `PersistenceController.shared.viewContext` を直接参照する
 - **失敗時は `Recording.lastErrorDetail` に詳細を残す（コードレビュー🟡1対応）**：クラウド文字起こしはViewModelを経由しないため、失敗の詳細（HTTPステータスコード等）が画面に出せなかった。`updateStatus(_:detail:recordingId:context:)` で詳細を保存し、`RecordingDetailView` のフォールバックバナーに表示する
 
@@ -771,6 +772,24 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     private func persistPendingTasks() {
         let dict = Dictionary(uniqueKeysWithValues: pendingTasks.map { (String($0.key), $0.value.uuidString) })
         UserDefaults.standard.set(dict, forKey: Self.pendingTasksDefaultsKey)
+    }
+
+    // MARK: - 削除された録音の送信の取り消し（FR-12）
+    // 送信はOSに預けてあり、録音を消しても止まらない。録音がもう無い送信を取り消す。
+    // 送り終えた送信は止めない。音声は届いていて取り戻せず、使用量（FR-10）を記録できなくなるため。
+    // 送信用ファイルと対応表の片付けは、取り消しでも呼ばれるdidCompleteWithErrorが行う。
+    func cancelOrphanedUploads(context: NSManagedObjectContext) async {
+        reattachSession()
+        for task in await session.allTasks {
+            guard let recordingId = pendingTasks[task.taskIdentifier],
+                  !Self.isFullySent(sentBytes: task.countOfBytesSent, expectedBytes: task.countOfBytesExpectedToSend),
+                  await context.perform({ Recording.wasDeleted(recordingId, in: context) }) else { continue }
+            task.cancel()
+        }
+    }
+
+    nonisolated static func isFullySent(sentBytes: Int64, expectedBytes: Int64) -> Bool {
+        expectedBytes > 0 && sentBytes >= expectedBytes
     }
 
     // アップロード用一時ファイルの保存先。tmpディレクトリはバックグラウンド中に消去される場合があるため使わない
@@ -1207,11 +1226,15 @@ class SummarizationService {
                     let end = transcriptionText.index(start, offsetBy: min(chunkSize, transcriptionText.count - offset))
                     return String(transcriptionText[start..<end])
                 }
+                let recordingExists = { await context.perform { !Recording.wasDeleted(recordingId, in: context) } }
                 var partialSummaries: [String] = []
                 for chunk in chunks {
+                    // FR-12：途中で録音が削除されたら、残りを送らない（まとめの1回の前でも同じ確認をする）
+                    guard await recordingExists() else { return }
                     let partial = try await callGemini(prompt: makePrompt(chunk), apiKey: apiKey)
                     partialSummaries.append(partial)
                 }
+                guard await recordingExists() else { return }
                 summaryText = try await callGemini(
                     prompt: makeMergePrompt(partialSummaries.joined(separator: "\n\n---\n\n")),
                     apiKey: apiKey
@@ -1934,7 +1957,7 @@ enum TranscriptionMethod {
 1. `CloudTranscriptionService.shared.reattachSession()`（FR-17）
    backgroundセッションを再接続し、`pendingTasks` をUserDefaultsから復元する
 2. `RecordingRecoveryService.recoverStuckStatuses(context:)`（FR-15）
-   中断されたまま残っている `transcribing`/`summarizing` ステータスを復旧する
+   中断されたまま残っている `transcribing`/`summarizing` ステータスを復旧する。続けて `CloudTranscriptionService.shared.cancelOrphanedUploads(context:)`（FR-12）で、録音が削除された送信を取り消す
 3. `CloudTranscriptionService.cleanupOrphanedPendingUploads()`（コードレビュー🟡4対応）
    `PendingUploads` 内で1時間以上残っている孤立した一時ファイルを削除する
 4. `PendingImportService.importPendingFiles(context:)`（FR-21）
@@ -1997,6 +2020,8 @@ struct MPMMApp: App {
                     CloudTranscriptionService.shared.reattachSession()
                     await RecordingRecoveryService.recoverStuckStatuses(context: persistenceController.viewContext)
                     AutoSummarizeService.didFinishLaunchRecovery = true
+                    // FR-12：録音を消した直後に終了していた場合に備え、録音のない送信を取り消す
+                    await CloudTranscriptionService.shared.cancelOrphanedUploads(context: persistenceController.viewContext)
                     // コードレビュー🟡4対応：転送完了イベントが届かず残り続けたPendingUploadsの孤立ファイルを掃除する
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
@@ -2140,15 +2165,13 @@ private var recordings: FetchedResults<Recording>
 
 // 削除処理（FR-12）
 private func delete(_ recording: Recording) {
-    if let filePath = recording.filePath {
-        try? FileManager.default.removeItem(atPath: filePath)
+    do {
+        try recording.deleteWithAssociatedData(in: viewContext)
+        Task { await CloudTranscriptionService.shared.cancelOrphanedUploads(context: viewContext) }
+    } catch {
+        showDeleteError = true
     }
-    if let id = recording.id {
-        if let t = Transcription.fetch(for: id, context: viewContext) { viewContext.delete(t) }
-        if let s = Summary.fetch(for: id, context: viewContext) { viewContext.delete(s) }
-    }
-    viewContext.delete(recording)
-    try? viewContext.save()
+    deleteTarget = nil
 }
 ```
 

@@ -39,6 +39,13 @@ extension Recording: Identifiable {
         filePath.map { RecordingFileLocation.currentPath(for: $0) }
     }
 
+    // FR-12：読み取りに失敗したときは、送信を誤って止めないよう「削除済み」とみなさない。
+    static func wasDeleted(_ id: UUID, in context: NSManagedObjectContext) -> Bool {
+        let request = NSFetchRequest<Recording>(entityName: "Recording")
+        request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+        return (try? context.count(for: request)) == 0
+    }
+
     // FR-12：派生データは論理外部キーで結び付いているため、同じIDの全件を削除する。
     func deleteWithAssociatedData(
         in context: NSManagedObjectContext,

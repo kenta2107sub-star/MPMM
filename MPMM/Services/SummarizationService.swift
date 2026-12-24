@@ -95,25 +95,11 @@ class SummarizationService {
         await updateStatus(.summarizing, recordingId: recordingId, context: context)
 
         do {
-            let summaryText: String
-            if transcriptionText.count <= chunkSize {
-                summaryText = try await callGemini(prompt: makePrompt(transcriptionText), apiKey: apiKey)
-            } else {
-                let chunks = stride(from: 0, to: transcriptionText.count, by: chunkSize).map { offset -> String in
-                    let start = transcriptionText.index(transcriptionText.startIndex, offsetBy: offset)
-                    let end = transcriptionText.index(start, offsetBy: min(chunkSize, transcriptionText.count - offset))
-                    return String(transcriptionText[start..<end])
-                }
-                var partialSummaries: [String] = []
-                for chunk in chunks {
-                    let partial = try await callGemini(prompt: makePrompt(chunk), apiKey: apiKey)
-                    partialSummaries.append(partial)
-                }
-                summaryText = try await callGemini(
-                    prompt: makeMergePrompt(partialSummaries.joined(separator: "\n\n---\n\n")),
-                    apiKey: apiKey
-                )
-            }
+            guard let summaryText = try await makeSummary(
+                of: transcriptionText,
+                recordingExists: { await context.perform { !Recording.wasDeleted(recordingId, in: context) } },
+                send: { try await self.callGemini(prompt: $0, apiKey: apiKey) }
+            ) else { return }
 
             await context.perform {
                 guard let recording = self.fetchRecording(recordingId, context: context) else { return }
@@ -138,6 +124,28 @@ class SummarizationService {
             await updateStatus(.error, detail: "ネットワーク接続を確認し、もう一度試してください。", recordingId: recordingId, context: context)
             throw SummarizationError.networkError(error)
         }
+    }
+
+    // 分けて送る途中で録音が削除されたら、残りを送らずnilを返す（FR-12）。
+    func makeSummary(
+        of text: String,
+        recordingExists: @MainActor () async -> Bool,
+        send: @MainActor (String) async throws -> String
+    ) async throws -> String? {
+        guard text.count > chunkSize else { return try await send(makePrompt(text)) }
+
+        let chunks = stride(from: 0, to: text.count, by: chunkSize).map { offset -> String in
+            let start = text.index(text.startIndex, offsetBy: offset)
+            let end = text.index(start, offsetBy: min(chunkSize, text.count - offset))
+            return String(text[start..<end])
+        }
+        var partialSummaries: [String] = []
+        for chunk in chunks {
+            guard await recordingExists() else { return nil }
+            partialSummaries.append(try await send(makePrompt(chunk)))
+        }
+        guard await recordingExists() else { return nil }
+        return try await send(makeMergePrompt(partialSummaries.joined(separator: "\n\n---\n\n")))
     }
 
     // コードレビュー🟡1対応：バックグラウンド経由（AutoSummarizeService等）で失敗した場合も

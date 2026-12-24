@@ -150,6 +150,7 @@ struct RecordingListView: View {
     private func delete(_ recording: Recording) {
         do {
             try recording.deleteWithAssociatedData(in: viewContext)
+            Task { await CloudTranscriptionService.shared.cancelOrphanedUploads(context: viewContext) }
         } catch {
             showDeleteError = true
         }

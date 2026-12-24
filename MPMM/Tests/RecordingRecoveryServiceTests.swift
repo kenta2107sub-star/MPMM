@@ -4,6 +4,14 @@ import AVFoundation
 import UIKit
 @testable import MPMM
 
+// 通信せず、返事も返さない。送信中の状態を保つために使う。
+private final class UnansweredURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
+}
+
 final class PendingImportServiceTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var pending: URL { root.appendingPathComponent("PendingImports", isDirectory: true) }
@@ -642,6 +650,74 @@ final class RecordingRecoveryServiceTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         XCTAssertEqual(try context.count(for: NSFetchRequest<Recording>(entityName: "Recording")), 0)
+    }
+
+    @MainActor
+    func testCancelOrphanedUploads_stopsOnlyDeletedRecording() async throws {
+        // FR-12：送信中の録音を消したら、その送信だけを止める。
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UnansweredURLProtocol.self]
+        let service = CloudTranscriptionService(testConfiguration: configuration, defaults: defaults)
+
+        let recordings = [makeRecording(status: .transcribing), makeRecording(status: .transcribing)]
+        let ids = try recordings.map { try XCTUnwrap($0.id) }
+        let files = ids.map { directory.appendingPathComponent("upload-\($0.uuidString)") }
+        for (id, file) in zip(ids, files) {
+            try Data([1, 2, 3]).write(to: file)
+            service.startUpload(of: file, recordingId: id, apiKey: "test")
+        }
+        try context.save()
+
+        await service.cancelOrphanedUploads(context: context)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        var active = await service.activeRecordingIds()
+        XCTAssertEqual(active, Set(ids))
+
+        context.delete(recordings[0])
+        try context.save()
+        await service.cancelOrphanedUploads(context: context)
+        for _ in 0..<50 where FileManager.default.fileExists(atPath: files[0].path) {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+
+        active = await service.activeRecordingIds()
+        XCTAssertEqual(active, [ids[1]])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: files[0].path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files[1].path))
+        let saved = defaults.dictionary(forKey: "cloudTranscriptionPendingTasks") as? [String: String]
+        XCTAssertEqual(saved.map { Array($0.values) }, [ids[1].uuidString])
+    }
+
+    func testIsFullySent() {
+        // FR-12：送り終えた送信は止めず、使用量を記録する。大きさが分からない間は送り終えたとみなさない。
+        let cases: [(Int64, Int64, Bool)] = [(0, 100, false), (99, 100, false), (100, 100, true), (0, 0, false), (5, -1, false)]
+        for (sent, expected, result) in cases {
+            XCTAssertEqual(CloudTranscriptionService.isFullySent(sentBytes: sent, expectedBytes: expected), result)
+        }
+    }
+
+    @MainActor
+    func testMakeSummary_stopsSendingAfterRecordingIsDeleted() async throws {
+        // FR-05・FR-12：3回に分ける長さ。1回目の途中で録音を消す。
+        let text = String(repeating: "あ", count: 70_000)
+        var exists = true
+        var sent = 0
+        let summary = try await SummarizationService.shared.makeSummary(
+            of: text, recordingExists: { exists }, send: { _ in sent += 1; exists = false; return "要約" }
+        )
+        XCTAssertNil(summary)
+        XCTAssertEqual(sent, 1)
+
+        exists = true
+        sent = 0
+        let complete = try await SummarizationService.shared.makeSummary(
+            of: text, recordingExists: { exists }, send: { _ in sent += 1; return "要約\(sent)" }
+        )
+        XCTAssertEqual(complete, "要約4")  // 3回に分けた要約と、それをまとめる1回
+        XCTAssertEqual(sent, 4)
     }
 
     @MainActor

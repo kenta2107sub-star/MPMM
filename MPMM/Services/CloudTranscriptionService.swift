@@ -35,8 +35,12 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // base64で4/3倍になるため、変換前の音声は74MBまでとする。
     nonisolated static let maxInlineAudioBytes = 74_000_000
 
+    private let testConfiguration: URLSessionConfiguration?
+    private let defaults: UserDefaults
+
     private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.background(withIdentifier: "com.hoshikenta.MPMM.cloudTranscription")
+        let config = testConfiguration
+            ?? URLSessionConfiguration.background(withIdentifier: "com.hoshikenta.MPMM.cloudTranscription")
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
         // FR-17：応答データ・結果保存・イベント配信完了を同じ直列キューで処理する。
@@ -59,7 +63,10 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // これを防ぐため、taskを開始した時点でこのマッピングも永続化し、reattachSession()で読み戻す。
     private static let pendingTasksDefaultsKey = "cloudTranscriptionPendingTasks"
 
-    private override init() {
+    // アプリではsharedだけを使う。引数は、テストが本物の通信と設定に触れないためのもの。
+    init(testConfiguration: URLSessionConfiguration? = nil, defaults: UserDefaults = .standard) {
+        self.testConfiguration = testConfiguration
+        self.defaults = defaults
         super.init()
     }
 
@@ -72,7 +79,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     }
 
     private func restorePendingTasks() {
-        guard let saved = UserDefaults.standard.dictionary(forKey: Self.pendingTasksDefaultsKey) as? [String: String] else { return }
+        guard let saved = defaults.dictionary(forKey: Self.pendingTasksDefaultsKey) as? [String: String] else { return }
         for (taskIdKey, recordingIdString) in saved {
             guard let taskId = Int(taskIdKey), let recordingId = UUID(uuidString: recordingIdString) else { continue }
             pendingTasks[taskId] = recordingId
@@ -88,7 +95,25 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
 
     private func persistPendingTasks() {
         let dict = Dictionary(uniqueKeysWithValues: pendingTasks.map { (String($0.key), $0.value.uuidString) })
-        UserDefaults.standard.set(dict, forKey: Self.pendingTasksDefaultsKey)
+        defaults.set(dict, forKey: Self.pendingTasksDefaultsKey)
+    }
+
+    // MARK: - 削除された録音の送信の取り消し（FR-12）
+    // 送信はOSに預けてあり、録音を消しても止まらない。録音がもう無い送信を取り消す。
+    // 送り終えた送信は止めない。音声は届いていて取り戻せず、使用量（FR-10）を記録できなくなるため。
+    // 送信用ファイルと対応表の片付けは、取り消しでも呼ばれるdidCompleteWithErrorが行う。
+    func cancelOrphanedUploads(context: NSManagedObjectContext) async {
+        reattachSession()
+        for task in await session.allTasks {
+            guard let recordingId = pendingTasks[task.taskIdentifier],
+                  !Self.isFullySent(sentBytes: task.countOfBytesSent, expectedBytes: task.countOfBytesExpectedToSend),
+                  await context.perform({ Recording.wasDeleted(recordingId, in: context) }) else { continue }
+            task.cancel()
+        }
+    }
+
+    nonisolated static func isFullySent(sentBytes: Int64, expectedBytes: Int64) -> Bool {
+        expectedBytes > 0 && sentBytes >= expectedBytes
     }
 
     // アップロード用一時ファイルの保存先。tmpディレクトリはバックグラウンド中に消去される場合があるため使わない
@@ -149,7 +174,10 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         guard let fileURL = try await prepareUpload(
             recordingId: recordingId, context: context, directory: Self.pendingUploadsDirectory()
         ) else { return }
+        startUpload(of: fileURL, recordingId: recordingId, apiKey: apiKey)
+    }
 
+    func startUpload(of fileURL: URL, recordingId: UUID, apiKey: String) {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")

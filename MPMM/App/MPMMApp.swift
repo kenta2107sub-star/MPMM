@@ -46,6 +46,8 @@ struct MPMMApp: App {
                         context: persistenceController.viewContext, uploadingRecordingIds: uploadingIds
                     )
                     AutoSummarizeService.didFinishLaunchRecovery = true
+                    // FR-12：録音を消した直後に終了していた場合に備え、録音のない送信を取り消す
+                    await CloudTranscriptionService.shared.cancelOrphanedUploads(context: persistenceController.viewContext)
                     // コードレビュー🟡4対応：転送完了イベントが届かず残り続けたPendingUploadsの孤立ファイルを掃除する
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
