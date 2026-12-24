@@ -36,7 +36,7 @@ enum AutoSummarizeService {
         }
     }
 
-    private static var isEnabled: Bool {
+    static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
     }
 

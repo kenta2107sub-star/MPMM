@@ -41,7 +41,7 @@ struct SettingsView: View {
                         Text("自動文字起こしが無効のため、自動要約も無効です。")
                             .foregroundStyle(MPMMTheme.accent)
                     } else {
-                        Text("ONの場合、録音停止後に自動で文字起こし・要約を実行します。")
+                        Text("ONの場合、録音停止後に自動で文字起こし・要約を実行します。要約では、文字起こしの文章をGoogleのサーバーに送信し、料金がかかります。")
                             .foregroundStyle(MPMMTheme.textSecondary)
                     }
                 }

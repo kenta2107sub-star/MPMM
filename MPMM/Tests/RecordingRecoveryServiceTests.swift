@@ -1292,6 +1292,22 @@ final class ServiceLogicTests: XCTestCase {
         XCTAssertEqual(AudioRecorderService.finalDuration(loaded: nil, recordedTime: .nan), 0)
     }
 
+    @MainActor
+    func testMethodSheet_showsWhatAutoSummarySends() {
+        // FR-16：自動要約がオンなら、オンデバイスでも文章が送られ、要約の料金がかかる。
+        let on = TranscriptionMethodSheetView.onDeviceCard(autoSummarize: true)
+        XCTAssertEqual(on.title, "オンデバイス")
+        XCTAssertEqual(on.cost, "費用：文字起こし0円＋要約の料金")
+        XCTAssertEqual(on.notes, ["自動要約がオンのため、文字起こしの文章がGoogleのサーバーに送信されます"])
+        XCTAssertEqual(TranscriptionMethodSheetView.cloudCost("約12円（概算）", autoSummarize: true), "費用：約12円（概算）＋要約の料金")
+
+        let off = TranscriptionMethodSheetView.onDeviceCard(autoSummarize: false)
+        XCTAssertEqual(off.title, "オンデバイス（無料）")
+        XCTAssertEqual(off.cost, "費用：0円")
+        XCTAssertEqual(off.notes, [])
+        XCTAssertEqual(TranscriptionMethodSheetView.cloudCost("約12円（概算）", autoSummarize: false), "費用：約12円（概算）")
+    }
+
     func testMimeType_followsAudioContent() {
         // FR-21：拡張子は常に.m4aのため、中身で判定する。
         let cases: [([UInt8], String)] = [

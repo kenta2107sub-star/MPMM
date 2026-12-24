@@ -339,7 +339,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Views/RecordingListView.swift` | `@FetchRequest(sortDescriptors: [NSSortDescriptor(key: "createdAt", ascending: false)])` で全Recordingを取得・表示する。セルタップで `RecordingDetailView` へ遷移する。スワイプ削除でFR-12を呼び出し、成功したら `cancelOrphanedUploads(context:)` で送信を取り消す。`.mpmmStartRecording` 通知を `onReceive` で購読し、ウィジェット起動時に録音画面を開く（FR-11） |
 | `Views/RecordingDetailView.swift` | SCR-02。再生コントロール（FR-06）・「文字起こし」「要約」タブ（FR-07）・コピー/共有ボタン（FR-09）・タイトル編集（FR-14）を持つ。タブ内でFR-07の状態に応じてProgressView/テキスト/未実行メッセージを切り替える |
 | `Views/RecordingView.swift` | SCR-03。`RecordingViewModel` の状態を表示する（経過時間・波形アニメーション・一時停止/停止ボタン） |
-| `Views/TranscriptionMethodSheetView.swift` | 文字起こしの実行方式（オンデバイス／クラウド）を選ぶモーダル（FR-16）。`TranscriptionEstimator` が算出した推定処理時間と概算費用を各カードに表示する。クラウド側のカードには、App Switcherでアプリを強制終了すると転送がキャンセルされる旨の注意書きを出す |
+| `Views/TranscriptionMethodSheetView.swift` | 文字起こしの実行方式（オンデバイス／クラウド）を選ぶモーダル（FR-16）。`TranscriptionEstimator` が算出した推定処理時間と概算費用を各カードに表示する。自動要約がオンの場合は、オンデバイスでも文字起こしの文章がGeminiへ送られ、要約の料金がかかることを示す。クラウド側のカードには、App Switcherでアプリを強制終了すると転送がキャンセルされる旨の注意書きを出す |
 | `Views/SettingsView.swift` | SCR-04。`UserDefaults` からトグル状態を読み取り、変更を即時保存する。Gemini APIキーを `KeychainService` 経由で保存する。`UsageTracker` の概算利用料金を表示する |
 | `ViewModels/RecordingViewModel.swift` | SCR-03の状態（`@Published` な経過時間・音量レベル・録音状態）を管理する。`AudioRecorderService` を呼び出して録音を制御する。録音停止後は画面遷移とは独立した `Task { }`（fire-and-forget）でFR-04・FR-05をバックグラウンド実行する（FR-02参照） |
 | `ViewModels/RecordingDetailViewModel.swift` | SCR-02の状態（再生位置・再生中フラグ・選択タブ・処理中フラグ）を管理する。`TranscriptionService`・`SummarizationService`・`AudioPlayerService` を呼び出す |

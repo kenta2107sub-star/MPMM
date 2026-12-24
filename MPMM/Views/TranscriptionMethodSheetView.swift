@@ -31,51 +31,71 @@ struct TranscriptionMethodSheetView: View {
         !UserDefaults.standard.bool(forKey: "hasUsedCloudTranscription")
     }
 
+    // 自動要約がオンなら、オンデバイスでも続く要約（FR-05）で文章がGeminiへ送られ、料金がかかる。
+    static func onDeviceCard(autoSummarize: Bool) -> (title: String, cost: String, notes: [String]) {
+        guard autoSummarize else { return ("オンデバイス（無料）", "費用：0円", []) }
+        return (
+            "オンデバイス",
+            "費用：文字起こし0円＋要約の料金",
+            ["自動要約がオンのため、文字起こしの文章がGoogleのサーバーに送信されます"]
+        )
+    }
+
+    static func cloudCost(_ estimate: String, autoSummarize: Bool) -> String {
+        "費用：\(estimate)" + (autoSummarize ? "＋要約の料金" : "")
+    }
+
     var body: some View {
-        VStack(spacing: 16) {
-            Text("文字起こし方式を選択")
-                .font(.mpmmDisplay(18, weight: .semibold))
-                .foregroundStyle(MPMMTheme.textPrimary)
-                .padding(.top, 24)
+        let autoSummarize = AutoSummarizeService.isEnabled
+        let onDevice = Self.onDeviceCard(autoSummarize: autoSummarize)
+        ScrollView {
+            VStack(spacing: 16) {
+                Text("文字起こし方式を選択")
+                    .font(.mpmmDisplay(18, weight: .semibold))
+                    .foregroundStyle(MPMMTheme.textPrimary)
+                    .padding(.top, 24)
 
-            methodCard(
-                title: "オンデバイス（無料）",
-                estimateLabel: "推定時間：\(onDeviceEstimateText)",
-                costLabel: "費用：0円",
-                notes: [],
-                buttonLabel: "オンデバイスで実行"
-            ) {
-                select(.onDevice)
-            }
-
-            methodCard(
-                title: "クラウド（Gemini API）",
-                estimateLabel: "推定時間：1〜2分程度（回線速度により変動）",
-                costLabel: "費用：\(cloudCostText)",
-                notes: [
-                    "録音の音声データがGoogleのサーバーに送信されます",
-                    "実行中にアプリをApp Switcherで完全終了すると失敗する場合があります"
-                ],
-                buttonLabel: "クラウドで実行（Gemini）"
-            ) {
-                if isFirstCloudUse {
-                    showCloudConfirm = true
-                } else {
-                    select(.cloud)
+                methodCard(
+                    title: onDevice.title,
+                    estimateLabel: "推定時間：\(onDeviceEstimateText)",
+                    costLabel: onDevice.cost,
+                    notes: onDevice.notes,
+                    buttonLabel: "オンデバイスで実行"
+                ) {
+                    select(.onDevice)
                 }
-            }
 
-            Button(dismissLabel) {
-                dismiss()
+                methodCard(
+                    title: "クラウド（Gemini API）",
+                    estimateLabel: "推定時間：1〜2分程度（回線速度により変動）",
+                    costLabel: Self.cloudCost(cloudCostText, autoSummarize: autoSummarize),
+                    notes: [
+                        "録音の音声データがGoogleのサーバーに送信されます",
+                        "実行中にアプリをApp Switcherで完全終了すると失敗する場合があります"
+                    ],
+                    buttonLabel: "クラウドで実行（Gemini）"
+                ) {
+                    if isFirstCloudUse {
+                        showCloudConfirm = true
+                    } else {
+                        select(.cloud)
+                    }
+                }
+
+                Button(dismissLabel) {
+                    dismiss()
+                }
+                .foregroundStyle(MPMMTheme.textSecondary)
+                .padding(.top, 4)
+                .padding(.bottom, 24)
             }
-            .foregroundStyle(MPMMTheme.textSecondary)
-            .padding(.top, 4)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 20)
         }
-        .padding(.horizontal, 20)
+        .scrollBounceBehavior(.basedOnSize)
         .frame(maxWidth: .infinity)
         .background(MPMMTheme.background.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
+        // .mediumでは「あとで」が隠れるため、すべてのボタンが見える高さで開く。
+        .presentationDetents([.fraction(0.7), .large])
         .alert("音声データをGoogleに送信します", isPresented: $showCloudConfirm) {
             Button("同意して実行") { select(.cloud) }
             Button("キャンセル", role: .cancel) {}
