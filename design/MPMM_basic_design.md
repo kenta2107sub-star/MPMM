@@ -624,6 +624,8 @@ MPMM/
 3. `MPMMApp` の `onOpenURL` ハンドラが `mpmm://startRecording` を受け取り、FR-01（録音開始）を即座に実行する
 4. SCR-03（録音中画面）が前面に表示される
 
+URLスキーム `mpmm` は `Info.plist` に登録しない。他のアプリやWebページから録音を始められないようにするため（FR-11）。
+
 #### WidgetKit実装方針
 
 - `MPMMWidget.swift` に `Widget` プロトコル実装を1つ定義し、`supportedFamilies` で3サイズすべてを宣言する

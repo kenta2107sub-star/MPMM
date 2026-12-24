@@ -866,6 +866,8 @@ SCR-04 設定画面：
 3. アプリの `@main` の `onOpenURL { url in }` ハンドラで `mpmm://startRecording` を受け取り、FR-01（録音開始）を即座に実行する
 4. SCR-03（録音中画面）を前面に表示する
 
+**URLスキームは登録しない：** `mpmm` を `Info.plist` の `CFBundleURLTypes` に登録すると、他のアプリやWebページのリンクからも `mpmm://startRecording` を開けて、確認なしで録音が始まってしまう。ウィジェットのタップでは、iOSが親アプリを直接開いてURLを `onOpenURL` へ渡すため、登録しない（2026-12-23に登録を削除）。
+
 #### ウィジェット表示仕様
 ```
 ホーム画面ウィジェット（.systemSmall）：

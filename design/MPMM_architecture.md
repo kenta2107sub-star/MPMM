@@ -24,7 +24,7 @@
 | Markdownレンダリング | swift-markdown-ui | SwiftUI向けMarkdownレンダリングの標準的OSSライブラリ。見出し・箇条書き・テーブルを正確にレンダリング |
 | 要約 | Gemini API（`gemini-3.5-flash-lite`）via URLSession | A14がApple Intelligence非対応のためオンデバイスLLM不可。Geminiは無料枠あり・コンテキスト長が大きく長文文字起こしを一括処理可能。URLSessionで外部ライブラリ不要 |
 | シークレット管理 | Keychain（Security.framework） | iOS標準。APIキーをアプリのSandbox外で暗号化保存。UserDefaultsへの平文保存を防ぐ |
-| ウィジェット | WidgetKit | iOS 14+対応。URLスキームのdeep linkでアプリを起動して録音を開始するSmallウィジェットを実装 |
+| ウィジェット | WidgetKit | iOS 14+対応。ウィジェットのリンクで親アプリを起動して録音を開始する。URLスキームは外部から録音を始められないよう登録しない（FR-11） |
 | ライブアクティビティ | ActivityKit | iOS 16.1+対応。録音中のロック画面・Dynamic Island表示（FR-19） |
 | ライブアクティビティの操作 | App Intents（`LiveActivityIntent`） | iOS 17+対応。Live Activity上のボタン操作をアプリ本体プロセス内で実行するために必須（Widget Extensionプロセスでは録音中の`AVAudioRecorder`インスタンスに到達できないため） |
 | Apple Watch連携 | WatchConnectivity | iPhone↔Apple Watch間のファイル転送（`transferFile`）に使用。iOS/watchOS標準フレームワークで外部ライブラリ不要（FR-20） |
@@ -62,8 +62,9 @@
 |---|---|---|
 | `NSMicrophoneUsageDescription` | `「マイクを使用して会議を録音します」` | マイク権限ダイアログのメッセージ |
 | `UIBackgroundModes` | `[audio]` | バックグラウンド録音を許可 |
-| `CFBundleURLSchemes` | `[mpmm]` | ウィジェットからのdeep link（`mpmm://startRecording`）を受け取るURLスキーム |
 | `NSSupportsLiveActivities` | `true` | ライブアクティビティ（FR-19）を有効化する |
+
+`CFBundleURLTypes` は設定しない。登録すると、他のアプリやWebページから `mpmm://startRecording` を開いて録音を始められるため（FR-11）。
 
 ### Info.plist 設定項目（`MPMM Watch App`ターゲット）
 

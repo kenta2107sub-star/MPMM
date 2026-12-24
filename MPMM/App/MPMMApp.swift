@@ -65,6 +65,8 @@ struct MPMMApp: App {
                     }
                 }
                 .onOpenURL { url in
+                    // FR-11：ウィジェットのタップだけを受け取る。Info.plistにURLスキームを登録すると、
+                    // 他のアプリやWebページからも録音を始められるため、登録しない。
                     if url.scheme == "mpmm", url.host == "startRecording" {
                         NotificationCenter.default.post(name: .mpmmStartRecording, object: nil)
                     }

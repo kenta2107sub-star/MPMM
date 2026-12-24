@@ -1201,6 +1201,12 @@ final class RecordingInterruptionTests: XCTestCase {
 }
 
 final class ServiceLogicTests: XCTestCase {
+
+    func testApp_registersNoURLScheme() {
+        // FR-11：登録すると、他のアプリやWebページのリンクからも録音を始められてしまう。
+        XCTAssertEqual(Bundle.main.bundleIdentifier?.contains("MPMM"), true)
+        XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes"))
+    }
     func testFinalDuration_keepsAudioWhenDurationCannotBeLoaded() {
         // FR-02：0秒を返すと呼び出し元が録音を削除する。
         XCTAssertEqual(AudioRecorderService.finalDuration(loaded: 12, recordedTime: 11), 12)

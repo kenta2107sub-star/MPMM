@@ -55,9 +55,9 @@
 | D-3 | Deployment Targetを iOS 17.0 に設定済み（Project → MPMM → Deployment Info）。ライブアクティビティのインタラクティブボタン（FR-19）がiOS 17以降必須のため | [ ] |
 | D-4 | WhisperKit を SPMで追加済み（File → Add Package Dependencies → `https://github.com/argmaxinc/WhisperKit`、バージョン：0.9.0以上） | [ ] |
 | D-5 | swift-markdown-ui を SPMで追加済み（同上 → `https://github.com/gonzalezreal/swift-markdown-ui`、バージョン：2.3.0以上） | [ ] |
-| D-6 | Info.plistに必要な4項目を設定済み（下記「2. Xcodeプロジェクト設定手順」参照） | [ ] |
+| D-6 | Info.plistに必要な3項目を設定済み（下記「2. Xcodeプロジェクト設定手順」参照） | [ ] |
 | D-7 | Signing & CapabilitiesでBackground Modes（Audio, AirPlay, and Picture in Picture）を有効化済み | [ ] |
-| D-8 | Signing & CapabilitiesでURL Typesに `mpmm` を追加済み | [ ] |
+| D-8 | URL Typesが空である（`mpmm` を登録していない。下記2-3参照） | [ ] |
 | D-9 | Widget Extension ターゲット（MPMMWidget）を追加済み（File → New Target → Widget Extension、Include Configuration App Intent：❌） | [ ] |
 | D-10 | `MPMM` ターゲットの Build Settings で `SWIFT_ACTIVE_COMPILATION_CONDITIONS` に `APP_TARGET` を追加済み（下記2-6参照） | [ ] |
 | D-11 | Share Extension ターゲット（MPMMShareExtension）を追加済み（下記2-7参照） | [ ] |
@@ -97,7 +97,7 @@
 
 ## 2. Xcodeプロジェクト設定手順
 
-### 2-1. Info.plistへの4項目追加
+### 2-1. Info.plistへの3項目追加
 
 Xcodeで `MPMM` ターゲット → **Info** タブ → 「+」で以下を追加する：
 
@@ -105,7 +105,6 @@ Xcodeで `MPMM` ターゲット → **Info** タブ → 「+」で以下を追�
 |---|---|---|
 | `NSMicrophoneUsageDescription` | String | `マイクを使用して会議を録音します` |
 | `UIBackgroundModes` | Array | Item 0: `audio` |
-| `CFBundleURLTypes` | Array | Item 0 → `CFBundleURLSchemes` → Item 0: `mpmm` |
 | `NSSupportsLiveActivities` | Boolean | `YES`（ライブアクティビティ・FR-19に必須） |
 
 ### 2-2. Background Modes の有効化
@@ -114,11 +113,9 @@ Xcodeで `MPMM` ターゲット → **Info** タブ → 「+」で以下を追�
 2. **「+ Capability」** をクリック → `Background Modes` を追加する
 3. `Audio, AirPlay, and Picture in Picture` にチェックを入れる
 
-### 2-3. URL Types の追加
+### 2-3. URL Types は追加しない
 
-1. `MPMM` ターゲット → **Info** タブ → **URL Types** セクション
-2. **「+」** をクリック
-3. **URL Schemes** に `mpmm` を入力する
+`MPMM` ターゲット → **Info** タブ → **URL Types** は空のままにする。`mpmm` を登録すると、他のアプリやWebページから録音を始められるため（FR-11）。ウィジェットからの起動に登録は使わない。
 
 ### 2-4. Widget Extension ターゲットの追加
 
@@ -213,7 +210,8 @@ Watchアプリターゲット（`MPMM Watch App`）はプロジェクトに存�
 | 1 | FR-00 | iPhoneでアプリを初回起動する（Wi-Fi接続状態） | 「モデルを準備中...（openai_whisper-small）」オーバーレイが表示され、モデルダウンロード完了後にSCR-01（録音一覧）が表示される |
 | 2 | FR-01 | SCR-01の「+」ボタンをタップする | マイク権限ダイアログが表示される。「OK」をタップするとSCR-03（録音中画面）に遷移し、波形アニメーションと経過時間（00:00:00）が表示される |
 | 3 | FR-01（異常系） | iPhoneの「設定 → MPMM → マイク」をOFFにした状態で「+」ボタンをタップする | 「マイクの使用を許可してください」アラートが表示され、「設定を開く」ボタンで設定アプリに遷移できる。録音は開始しない |
-| 4 | FR-01・FR-11 | ホーム画面にMPMMウィジェット（Small）を追加してマイクボタンをタップする | MPMMアプリが起動してSCR-03（録音中画面）が表示され、即座に録音が開始される |
+| 4 | FR-01・FR-11 | ホーム画面にMPMMウィジェット（Small）を追加してマイクボタンをタップする | MPMMアプリが起動してSCR-03（録音中画面）が表示され、即座に録音が開始される。アプリを終了した状態と、開いている状態の両方で確認する |
+| 4-2 | FR-11（外部からの起動） | Safariのアドレス欄に `mpmm://startRecording` を入力して開く | MPMMは開かず、録音も始まらない |
 | 5 | FR-02 | 10秒以上録音後、停止ボタンをタップする | SCR-01に遷移し、「録音 yyyy/MM/dd HH:mm」タイトルとステータスバッジ「未処理」のセルが先頭に追加される |
 | 6 | FR-02（自動文字起こしON） | 設定で「自動文字起こし」をONにした状態で録音を停止する | SCR-03上に「文字起こし中...」ProgressViewが表示され、完了後SCR-02（録音詳細）の「文字起こし」タブにテキストが表示される |
 | 7 | FR-02（異常系：録音0秒） | 「+」ボタンをタップして即座に停止ボタンをタップする | 「録音データがありません」アラートが表示される。SCR-01の一覧にセルは追加されない |
