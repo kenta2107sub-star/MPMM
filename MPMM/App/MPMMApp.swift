@@ -52,6 +52,10 @@ struct MPMMApp: App {
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
                     await PendingImportService.importPendingFiles(context: persistenceController.viewContext)
+                    // FR-15・FR-21：異常終了で残った録音や、取り込んだADTSの音声を、長さが正しく出るm4aへ直す
+                    await RecordingFinalizer.finalizeAll(in: RecordingFileLocation.recordingsDirectory) {
+                        AudioRecorderService.shared.isRecording(to: $0)
+                    }
                     // FR-18：クラウド文字起こし完了後、連鎖実行されなかった要約を拾って実行する
                     await AutoSummarizeService.summarizePendingTranscriptions(context: persistenceController.viewContext)
                     do {

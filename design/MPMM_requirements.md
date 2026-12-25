@@ -81,7 +81,8 @@
 3. バックグラウンド録音のため `Info.plist` の `UIBackgroundModes` に `audio` が設定済みであることを前提とする
 4. `AVAudioRecorder` を初期化する
    - 保存先：`FileManager.default.urls(for: .documentDirectory)[0]/recordings/{UUID}.m4a`
-   - フォーマット：`.m4a`（kAudioFormatMPEG4AAC、サンプルレート44100Hz、ビットレート128kbps、モノラル）
+   - フォーマット：AAC（kAudioFormatMPEG4AAC、サンプルレート44100Hz、ビットレート128kbps、モノラル）
+   - 録音中のファイルの中身はADTS（AACを目次なしで順に並べる形式。`AVAudioFileTypeKey` に `kAudioFileAAC_ADTSType` を指定する）とし、録音が終わったらm4aへ直す（FR-02）。m4aは閉じるまで1秒も読めず、異常終了や電池切れで録音が全部失われるためである。ファイル名は初めから `.m4a` にする
 5. `recorder.record()` を呼び出して録音を開始する
 6. Core DataにRecordingエンティティを保存する
    - `id`: UUID（新規生成）
@@ -128,7 +129,7 @@ FR-01 エラー①：マイク権限なし
 1. `recorder.stop()` を呼び出して録音を停止する
 2. `AVAudioSession.setActive(false)` を呼び出す
 3. 経過時間タイマーを無効化する（`timer.invalidate()`）
-4. 録音ファイルの `duration` を `AVURLAsset(url: fileURL).duration.seconds` で取得する
+4. 録音ファイルを、再圧縮せずにADTSからm4aへ直す（ADTSのままでは再生の長さが正しく出ない）。一時フォルダに変換し、長さが元と合うことを確かめてから入れ替える。変換に失敗したら元のファイルを残し、次回起動時にやり直す（FR-15）。その後、`duration` を `AVURLAsset(url: fileURL).duration.seconds` で取得する
 5. `duration` が0秒以下の場合 → FR-02 エラー①を表示し、録音ファイルを削除する。Core DataのRecordingエンティティも削除する。SCR-01 へ遷移して終了
 6. Core DataのRecordingエンティティを更新する（`duration`: 取得値、`status`: `"idle"`）
 7. 設定値 `autoTranscribe`（UserDefaults）を確認する
@@ -150,10 +151,10 @@ FR-01 エラー①：マイク権限なし
 - 録音は自動で再開しない。割り込みでOSが録音ファイルを閉じるため、同じファイルへ `record()` を呼ぶと、それまでの音声を失うおそれがある
 
 #### 処理フロー（録音中にアプリが終了する場合）
-録音中または一時停止中に、アプリの終了が通知されたとき（`UIApplication.willTerminateNotification`）、その場で `recorder.stop()` を呼び、音声ファイルを閉じる。m4aは閉じるまで再生に必要な情報がそろわず、閉じずに終わると読めなくなるためである。
+録音中または一時停止中に、アプリの終了が通知されたとき（`UIApplication.willTerminateNotification`）、その場で `recorder.stop()` を呼び、まだ書き出していない音声も残して音声ファイルを閉じる。
 
 - `status` は `"recording"` のままでよい。次回起動時にFR-15が長さを確定し、`"idle"` に更新する
-- 異常終了など、通知が来ない終わり方ではファイルを閉じられない。その場合の扱いもFR-15に従う
+- 異常終了や電池切れなど、通知が来ない終わり方ではファイルを閉じられない。録音中の形式（ADTS）は閉じなくても読めるため、書き出し済みの分は残る。その場合の扱いもFR-15に従う
 
 **設計上の理由：** 録音停止後すぐにSCR-03に留めて完了を待つ設計（旧仕様）は、長時間録音（15分超）でバックグラウンド実行の猶予（iOS制約）を超えて処理が中断される問題があった。方式選択（FR-16）を挟んだ上で即座にSCR-01へ戻すことでユーザーは他の操作に移れ、処理はバックグラウンドで進行し、SCR-01のステータスバッジがリアルタイムで更新される（`@ObservedObject`によるCore Data変更の即時反映）ことで完了を確認できる。アプリプロセスが強制終了された場合の復旧はFR-15（中断処理の復旧）を参照。クラウド方式（FR-17）はbackground URLSessionを使うため、アプリプロセスが終了してもiOSのシステムデーモンが転送を継続し、オンデバイス方式より復旧に強い（詳細はFR-17参照）。
 
@@ -1057,6 +1058,7 @@ FR-02の自動文字起こし・要約は録音停止後に画面遷移とは独
    - 開けない、または長さが0秒 → `"error"` に更新し、`lastErrorDetail` に「録音中にアプリが終了したため、音声を読み込めませんでした。」を入れる。録音の行と音声ファイルは削除しない（不要ならユーザーがFR-12で削除する）
 6. 上記以外の `status`（`idle`・`transcribed`・`summarized`・`error`）は変更しない
 7. 変更をCore Dataに保存する
+8. 録音フォルダに中身がADTSの音声が残っていれば、FR-02のステップ4と同じ方法でm4aへ直す。いま録音中のファイルは対象にしない。共有シートから取り込んだADTSの音声（FR-21）も、ここで直る
 
 #### 表示（正常系）
 ```

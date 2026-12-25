@@ -42,13 +42,18 @@ class AudioRecorderService: NSObject, ObservableObject {
                 guard let self, self.recorder != nil else { return }
                 self.interruptedRecordingId = self.currentRecordingId
             }
-        // FR-02・FR-15：m4aは閉じるまで読めない。通知から戻るとプロセスが終わるため、後回しにせずここで閉じる。
+        // FR-02・FR-15：書き出し前の音声を残す。通知から戻るとプロセスが終わるため、後回しにせずここで閉じる。
         // 「録音中」の行は、次回起動時にRecordingRecoveryServiceが直す。
         terminationObserver = NotificationCenter.default
             .publisher(for: UIApplication.willTerminateNotification)
             .sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.recorder?.stop() }
             }
+    }
+
+    // FR-15：起動時の変換が、録音中のファイルに触れないようにする。
+    func isRecording(to url: URL) -> Bool {
+        recorder?.url.lastPathComponent == url.lastPathComponent
     }
 
     // MARK: - 録音の中断（FR-02 エラー②）
@@ -65,7 +70,10 @@ class AudioRecorderService: NSObject, ObservableObject {
         await AVAudioApplication.requestRecordPermission()
     }
 
+    // FR-02・FR-15：m4aは閉じるまで1秒も読めない。異常終了や電池切れでもそこまでの音声を残すため、
+    // 中身をADTSで書き、録音が終わったらRecordingFinalizerでm4aへ直す。
     nonisolated static let recordingSettings: [String: Any] = [
+        AVAudioFileTypeKey: Int(kAudioFileAAC_ADTSType),
         AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
         AVSampleRateKey: 44100.0,
         AVEncoderBitRateKey: 128000,
@@ -171,9 +179,15 @@ class AudioRecorderService: NSObject, ObservableObject {
         isRecording = false
         deactivateSession()
 
-        let asset = AVURLAsset(url: fileURL)
-        let loaded = try? await asset.load(.duration).seconds
-        return (fileURL, Self.finalDuration(loaded: loaded, recordedTime: recordedTime))
+        // 録音の行は、変換が終わるまで「録音中」のまま。途中で終了しても、次回起動時に復旧と変換を行う。
+        await RecordingFinalizer.finalize(fileURL)
+        return (fileURL, Self.finalDuration(loaded: await Self.loadDuration(of: fileURL), recordedTime: recordedTime))
+    }
+
+    // 1フレームも書かれなかったADTSは0バイトになり、長さを読み込めない。録れた音声はないので0秒とする。
+    nonisolated static func loadDuration(of url: URL) async -> Double? {
+        if (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == 0 { return 0 }
+        return try? await AVURLAsset(url: url).load(.duration).seconds
     }
 
     // FR-02：呼び出し元は0秒の録音を削除する。長さの読み込み失敗を0秒と扱うと、録れている音声まで消える。

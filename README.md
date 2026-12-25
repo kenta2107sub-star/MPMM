@@ -66,7 +66,7 @@
 - **共有シートからの取り込み**：ボイスメモなど他のアプリで録音した音声を MPMM に取り込めます
 - **コピー・共有**：文字起こしと要約をテキストとして書き出せます
 - **利用料金の概算表示**：Gemini API の累積トークン数から概算額を円で表示します
-- **中断処理の復旧**：処理中にアプリが落ちても、次の起動時に状態を戻して続きから実行します
+- **中断処理の復旧**：処理中にアプリが落ちても、次の起動時に状態を戻して続きから実行します。録音中に落ちたり電池が切れたりしても、そこまでの音声は残ります
 
 ---
 
@@ -253,6 +253,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │   │   ├── TranscriptionEstimator.swift    # 処理時間・費用の推定
 │   │   ├── SummarizationService.swift      # 要約（Gemini API）
 │   │   ├── AutoSummarizeService.swift      # 起動時の要約リカバリ
+│   │   ├── RecordingFinalizer.swift        # 録音中の形式をm4aへ直す
 │   │   ├── RecordingRecoveryService.swift  # 中断された状態の復旧
 │   │   ├── PendingImportService.swift      # 共有シート経由の取り込み
 │   │   ├── KeychainService.swift           # Keychain CRUD

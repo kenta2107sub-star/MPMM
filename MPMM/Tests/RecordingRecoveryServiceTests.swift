@@ -380,6 +380,19 @@ final class RecordingRecoveryServiceTests: XCTestCase {
         }
     }
 
+    func testLoadDuration_emptyFileIsZeroAndUnreadableFileIsUnknown() async throws {
+        // FR-02：空のファイルは「録音データなし」とし、読めないだけの音声は消さない。
+        let url = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try Data().write(to: url)
+        let empty = await AudioRecorderService.loadDuration(of: url)
+        XCTAssertEqual(empty, 0)
+
+        let other = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try Data("broken".utf8).write(to: other)
+        let unreadable = await AudioRecorderService.loadDuration(of: other)
+        XCTAssertNil(unreadable)
+    }
+
     func testFinalize_doesNotRestoreAudioDeletedDuringConversion() async throws {
         // FR-12
         let url = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")

@@ -69,7 +69,8 @@ enum RecordingRecoveryService {
         }
     }
 
-    // 閉じられていないm4aは開けないため、0を返す。
+    // 録音中の形式（ADTS）は、閉じられていなくても書き出し済みの分を読める。
+    // 以前の形式の閉じられていないm4aは開けないため、0を返す。
     private static func readableDuration(atPath path: String?) -> Double {
         guard let path, let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)) else { return 0 }
         return Double(file.length) / file.fileFormat.sampleRate

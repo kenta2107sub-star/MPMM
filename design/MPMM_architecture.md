@@ -18,7 +18,7 @@
 | UIフレームワーク | SwiftUI | 宣言的UIで`@FetchRequest`によるCore Dataの自動UI反映が容易。iOS 16+でNavigationStackが安定 |
 | アーキテクチャパターン | MVVM（View / ViewModel / Service） | Serviceにビジネスロジックを集約し、ViewはStateのみを持つ。Viewのテスト容易性を確保する |
 | データ永続化 | Core Data | iOS標準ORM。`@FetchRequest`でSwiftUI Viewへのリアクティブなデータ連携が可能。サーバー不要 |
-| 音声録音 | AVFoundation（AVAudioRecorder） | iOS標準。バックグラウンド録音・m4a出力・音量取得（averagePower）に必要な機能をすべて提供 |
+| 音声録音 | AVFoundation（AVAudioRecorder） | iOS標準。バックグラウンド録音・AAC出力・音量取得（averagePower）に必要な機能をすべて提供 |
 | 音声再生 | AVFoundation（AVAudioPlayer） | iOS標準。シーク・一時停止・再生完了コールバックを提供 |
 | 文字起こし | WhisperKit（`openai_whisper-large-v3_turbo` 固定） | MITライセンス・Swift Package。CoreML/Apple Neural Engine経由でオンデバイス実行。処理速度を優先しturboモデルに固定（ユーザー選択UIなし）。APIコスト0円 |
 | Markdownレンダリング | swift-markdown-ui | SwiftUI向けMarkdownレンダリングの標準的OSSライブラリ。見出し・箇条書き・テーブルを正確にレンダリング |
@@ -287,6 +287,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │   │   ├── AutoSummarizeService.swift # 起動時と前面に戻ったときに、未要約の録音を要約する（FR-18）
 │   │   ├── KeychainService.swift      # Keychain CRUD（save / load / delete）
 │   │   ├── UsageTracker.swift         # Gemini API利用トークン数の自己集計・概算料金の算出（FR-10）
+│   │   ├── RecordingFinalizer.swift   # 録音中の形式（ADTS）をm4aへ直す（録音の停止時と起動時。FR-02・FR-15）
 │   │   ├── RecordingRecoveryService.swift # アプリ起動時に中断されたtranscribing/summarizing/recording状態を検知・復旧（FR-15）
 │   │   ├── RecordingSyncService.swift # Apple Watchからのファイル転送受信・Core Data登録（`WCSessionDelegate`。FR-20・保留中）
 │   │   └── PendingImportService.swift # App Group共有領域（PendingImports/）のスキャン・Core Data取り込み（FR-21）
@@ -334,7 +335,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 
 | ファイル | 責務 |
 |---|---|
-| `App/MPMMApp.swift` | アプリエントリーポイント。`init()` でグローバル外観（`MPMMTheme.applyGlobalAppearance()`）と `RecordingSyncService.shared.activateSession()`（Apple Watchからのファイル転送を受け取るための`WCSession`有効化・FR-20・保留中）を呼び出し、`RecordingRecoveryService.recoverInterruptedRecordings(in:)` で録音中に終了した行を復旧する（FR-15）。`task { }` 内で①`CloudTranscriptionService.shared.reattachSession()`（backgroundセッション再接続・FR-17）→②`RecordingRecoveryService.recoverStuckStatuses(context:)`（中断復旧・FR-15）と `cancelOrphanedUploads(context:)`（削除された録音の送信の取り消し・FR-12）→③`CloudTranscriptionService.cleanupOrphanedPendingUploads()`（孤立した一時ファイルの掃除）→④`PendingImportService.importPendingFiles(context:)`（共有シート経由の取り込み・FR-21）→⑤`AutoSummarizeService.summarizePendingTranscriptions(context:)`（連鎖漏れ要約の実行・FR-18）→⑥WhisperKit初期化（`TranscriptionService.initialize()`）を順に非同期実行する。`onOpenURL` で `mpmm://startRecording` を受け取り `.mpmmStartRecording` 通知をpostする（Notifications.swift参照）。あわせて `@UIApplicationDelegateAdaptor` で `AppDelegate` を持ち、`application(_:handleEventsForBackgroundURLSession:)` でヘッドレス起動された場合も `reattachSession()` を確実に呼ぶ（`.task { }` の実行が保証されないため。FR-17） |
+| `App/MPMMApp.swift` | アプリエントリーポイント。`init()` でグローバル外観（`MPMMTheme.applyGlobalAppearance()`）と `RecordingSyncService.shared.activateSession()`（Apple Watchからのファイル転送を受け取るための`WCSession`有効化・FR-20・保留中）を呼び出し、`RecordingRecoveryService.recoverInterruptedRecordings(in:)` で録音中に終了した行を復旧する（FR-15）。`task { }` 内で①`CloudTranscriptionService.shared.reattachSession()`（backgroundセッション再接続・FR-17）→②`RecordingRecoveryService.recoverStuckStatuses(context:)`（中断復旧・FR-15）と `cancelOrphanedUploads(context:)`（削除された録音の送信の取り消し・FR-12）→③`CloudTranscriptionService.cleanupOrphanedPendingUploads()`（孤立した一時ファイルの掃除）→④`PendingImportService.importPendingFiles(context:)`（共有シート経由の取り込み・FR-21）と `RecordingFinalizer.finalizeAll`（残ったADTSをm4aへ直す・FR-15）→⑤`AutoSummarizeService.summarizePendingTranscriptions(context:)`（連鎖漏れ要約の実行・FR-18）→⑥WhisperKit初期化（`TranscriptionService.initialize()`）を順に非同期実行する。`onOpenURL` で `mpmm://startRecording` を受け取り `.mpmmStartRecording` 通知をpostする（Notifications.swift参照）。あわせて `@UIApplicationDelegateAdaptor` で `AppDelegate` を持ち、`application(_:handleEventsForBackgroundURLSession:)` でヘッドレス起動された場合も `reattachSession()` を確実に呼ぶ（`.task { }` の実行が保証されないため。FR-17） |
 | `App/ContentView.swift` | `NavigationStack` をラップして `RecordingListView` をルートに設定する。WhisperKitモデル準備中はオーバーレイProgressViewを表示する |
 | `Views/RecordingListView.swift` | `@FetchRequest(sortDescriptors: [NSSortDescriptor(key: "createdAt", ascending: false)])` で全Recordingを取得・表示する。セルタップで `RecordingDetailView` へ遷移する。スワイプ削除でFR-12を呼び出し、成功したら `cancelOrphanedUploads(context:)` で送信を取り消す。`.mpmmStartRecording` 通知を `onReceive` で購読し、ウィジェット起動時に録音画面を開く（FR-11） |
 | `Views/RecordingDetailView.swift` | SCR-02。再生コントロール（FR-06）・「文字起こし」「要約」タブ（FR-07）・コピー/共有ボタン（FR-09）・タイトル編集（FR-14）を持つ。タブ内でFR-07の状態に応じてProgressView/テキスト/未実行メッセージを切り替える |
@@ -355,6 +356,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Services/AutoSummarizeService.swift` | アプリ起動時・前面に戻ったとき・前面でクラウド文字起こし（FR-17）が終わったとき・詳細画面からのオンデバイス文字起こし（FR-04）が終わったときに実行。まだ要約されていない録音（`status == "transcribed"` かつ要約なし）を拾い、`SummarizationService` を呼び出す（FR-18）。レート制限を考慮し並列実行せず1件ずつ順に処理し、アプリが前面から外れたら残りは次に戻ったときに回す。設定の「自動要約」がOFFの場合は何もしない。`RecordingRecoveryService`（状態を戻すだけ）とは目的が異なるため別ファイルに分離している |
 | `Services/KeychainService.swift` | `kSecClassGenericPassword` を使ったKeychain CRUD（`save` / `load` / `delete`）を提供する静的クラス。アプリ全体で唯一のシークレット保存先 |
 | `Services/UsageTracker.swift` | Gemini APIレスポンスの `usageMetadata` から入力/出力トークン数を `UserDefaults` に累積し、公開単価（gemini-3.5-flash-lite基準）から概算利用料金（円換算）を算出するシングルトン（FR-10） |
+| `Services/RecordingFinalizer.swift` | 録音中のファイルは、途中で終わっても読めるADTSで書く。録音の停止時と起動時に、再圧縮せずにm4aへ直す（ADTSのままでは再生の長さが正しく出ないため）。変換に失敗したら元のファイルを残し、次回起動時にやり直す（FR-02・FR-15） |
 | `Services/RecordingRecoveryService.swift` | アプリ起動時に一度だけ実行。バックグラウンド実行猶予切れ等で `status` が `transcribing`/`summarizing` のまま取り残された録音を検知し、実データの有無に応じて `idle`/`transcribed`/`summarized` に復旧する。`recording` のまま残った録音は、音声を読めれば `idle`、読めなければ `error` にする（FR-15） |
 | `Services/RecordingSyncService.swift` | シングルトン（`.shared`）。`WCSessionDelegate` に準拠し、`activateSession()` で `WCSession.default.activate()` を呼び出す。`session(_:didReceive file:)` でApple Watchから転送されたファイルを `recordings/{recordingId}.m4a` へ同期的に移動し、`file.metadata` からCore DataのRecordingエンティティを作成する（`status: "idle"`。FR-20・保留中） |
 | `Services/PendingImportService.swift` | `importPendingFiles(context:)` がApp Groupコンテナ内の `PendingImports/` フォルダをスキャンし、各音声ファイルの再生時間を取得した上で `Documents/recordings/` へ移動、Core DataにRecordingエンティティを作成する（`status: "idle"`）。処理後は元ファイルを削除する（FR-21） |

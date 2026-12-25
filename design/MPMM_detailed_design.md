@@ -262,6 +262,8 @@ class KeychainService {
 
 ### 2-2. AudioRecorderService.swift
 
+録音中のファイルは、名前は `.m4a`、中身はADTSで書く（`recordingSettings`）。`stopRecording` は、長さを読む前に `RecordingFinalizer.finalize(_:)` でm4aへ直す（8-10節）。
+
 ```swift
 import AVFoundation
 import CoreData
@@ -308,6 +310,7 @@ class AudioRecorderService: NSObject {
 
         // AVAudioRecorder 初期化
         let settings: [String: Any] = [
+            AVAudioFileTypeKey: Int(kAudioFileAAC_ADTSType),  // 途中で終わっても読める形式
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
             AVSampleRateKey: 44100.0,
             AVEncoderBitRateKey: 128000,
@@ -1963,7 +1966,7 @@ enum TranscriptionMethod {
 3. `CloudTranscriptionService.cleanupOrphanedPendingUploads()`（コードレビュー🟡4対応）
    `PendingUploads` 内で1時間以上残っている孤立した一時ファイルを削除する
 4. `PendingImportService.importPendingFiles(context:)`（FR-21）
-   共有シート経由でインポート待ちになっている音声ファイルを取り込む
+   共有シート経由でインポート待ちになっている音声ファイルを取り込む。続けて `RecordingFinalizer.finalizeAll(in:isRecording:)`（FR-15）で、中身がADTSのまま残った音声をm4aへ直す
 5. `AutoSummarizeService.summarizePendingTranscriptions(context:)`（FR-18）
    クラウド方式（FR-17）完了後に連鎖実行されなかった要約を拾う。復旧（手順2）の直後に `AutoSummarizeService.didFinishLaunchRecovery` を `true` にし、それまでは要約を始めない
 6. `transcriptionService.initialize()`（FR-00）
@@ -2028,6 +2031,10 @@ struct MPMMApp: App {
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
                     await PendingImportService.importPendingFiles(context: persistenceController.viewContext)
+                    // FR-15・FR-21：異常終了で残った録音や、取り込んだADTSの音声を、長さが正しく出るm4aへ直す
+                    await RecordingFinalizer.finalizeAll(in: RecordingFileLocation.recordingsDirectory) {
+                        AudioRecorderService.shared.isRecording(to: $0)
+                    }
                     // FR-18：クラウド文字起こし完了後、連鎖実行されなかった要約を拾って実行する
                     await AutoSummarizeService.summarizePendingTranscriptions(context: persistenceController.viewContext)
                     do {
@@ -2929,8 +2936,19 @@ startElapsedTimer()
 |---|---|
 | `AudioRecorderService` | `UIApplication.willTerminateNotification` を受けたら、その場で `recorder.stop()` を呼んで音声ファイルを閉じる。通知の処理から戻るとプロセスが終わるため、`receive(on:)` や `Task` で後回しにしない。`status` は変更しない |
 | `RecordingRecoveryService.recoverInterruptedRecordings(in:)` | 次回起動時の `init()` で、`"recording"` の行の音声を `AVAudioFile` で開く。長さが0秒より長ければ `duration` と `"idle"`、それ以外は `"error"` と `lastErrorDetail` を保存する |
+| `RecordingFinalizer.finalize(_:)` | 中身がADTSの録音を、再圧縮せずにm4aへ直す。録音の停止時に呼ぶ |
+| `RecordingFinalizer.finalizeAll(in:isRecording:)` | 起動時に、録音フォルダに残ったADTSの音声を直す。いま録音中のファイルは `AudioRecorderService.isRecording(to:)` で除く |
 
-通知は、アプリの終わり方によっては来ない。その場合のm4aは閉じられておらず読めないため、`"error"` になる。
+通知は、アプリの終わり方によっては来ない（異常終了・電池切れ）。m4aは閉じるまで1秒も読めないため、録音中はADTSで書く。ADTSは閉じられていなくても、書き出し済みの分を `AVAudioFile` で読める。
+
+**形式の選択（2026-12-25の実験）**：macOS 15で、書き込み中のプロセスを強制終了して比べた。m4aは開けず、CAFに入れたAACは0秒になり、ADTSだけが読めた。`AVAudioRecorder` で録音中の10.6秒の時点で終了し、10.3秒分が読めた。
+
+**変換の決まり**
+- ADTSのままでは `AVAudioPlayer` と `AVURLAsset` が長さを誤るため、必ず直す
+- 先頭の2バイトで見分け、ADTS以外には触れない
+- `AVURLAsset` は拡張子と中身が違うと開けないため、一時フォルダに `.aac` の別名（ハードリンク）を作って渡す
+- 変換後の長さが元と0.5秒以上違えば使わない。失敗したら元のファイルを残し、次回起動時にやり直す
+- 入れ替えの直前に、元のファイルがあることをメインスレッドで確かめる。確かめないと、変換中に削除された音声（FR-12）が元に戻る
 
 ---
 
