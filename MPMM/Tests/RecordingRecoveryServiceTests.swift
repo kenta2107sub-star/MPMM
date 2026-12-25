@@ -334,15 +334,96 @@ final class RecordingRecoveryServiceTests: XCTestCase {
         XCTAssertEqual(recordings.map(\.duration), statuses.map { _ in 42 })
     }
 
+    func testRecoverInterrupted_keepsAudioWhenAppCrashesWhileRecording() throws {
+        // FR-02・FR-15：異常終了や電池切れでは、ファイルを閉じる機会がない。
+        let recording = makeRecording(status: .recording)
+        let url = recordingsDirectory.appendingPathComponent("\(try XCTUnwrap(recording.id).uuidString).m4a")
+        try writeAAC(to: directory.appendingPathComponent("recording.m4a"), seconds: 5, copyBeforeClosing: url,
+                     settings: AudioRecorderService.recordingSettings)
+        recording.filePath = url.path
+        try context.save()
+
+        RecordingRecoveryService.recoverInterruptedRecordings(in: context)
+
+        XCTAssertEqual(recording.statusEnum, .idle)
+        XCTAssertEqual(recording.duration, 5, accuracy: 1)
+    }
+
+    func testFinalize_convertsADTSToM4AWithoutLosingLength() async throws {
+        // FR-02：ADTSのままでは、再生の長さが正しく出ない。
+        let url = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try writeADTS(to: url, seconds: 5)
+        XCTAssertEqual([UInt8](try Data(contentsOf: url).prefix(1)), [0xFF])
+
+        await RecordingFinalizer.finalize(url)
+
+        XCTAssertEqual(try Data(contentsOf: url).dropFirst(4).prefix(4), Data("ftyp".utf8))
+        let duration = try await AVURLAsset(url: url).load(.duration).seconds
+        XCTAssertEqual(duration, 5, accuracy: 0.2)
+        XCTAssertEqual(try AVAudioPlayer(contentsOf: url).duration, 5, accuracy: 0.2)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: recordingsDirectory.path), [url.lastPathComponent])
+    }
+
+    func testFinalize_leavesOtherAndUnreadableFilesUntouched() async throws {
+        // FR-02：m4a・壊れたADTS・空のファイル。変換できない音声を失わない。
+        let m4a = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        let closed = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try writeAAC(to: closed, seconds: 1, copyBeforeClosing: m4a)
+        let broken = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try Data([0xFF, 0xF1, 1, 2, 3]).write(to: broken)
+        let empty = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try Data().write(to: empty)
+        for url in [m4a, closed, broken, empty] {
+            let before = try Data(contentsOf: url)
+            await RecordingFinalizer.finalize(url)
+            XCTAssertEqual(try Data(contentsOf: url), before)
+        }
+    }
+
+    func testFinalize_doesNotRestoreAudioDeletedDuringConversion() async throws {
+        // FR-12
+        let url = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try writeADTS(to: url, seconds: 1)
+        var converted = false
+        await RecordingFinalizer.finalize(url) { source, destination in
+            try FileManager.default.copyItem(at: source, to: destination)
+            try FileManager.default.removeItem(at: url)
+            converted = true
+        }
+        XCTAssertTrue(converted)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testFinalizeAll_skipsAudioBeingRecorded() async throws {
+        // FR-15：起動時の処理の間に、新しい録音が始まっている場合がある。
+        let left = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        let current = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        for url in [left, current] { try writeADTS(to: url, seconds: 1) }
+        let before = try Data(contentsOf: current)
+
+        await RecordingFinalizer.finalizeAll(in: recordingsDirectory) { $0.lastPathComponent == current.lastPathComponent }
+
+        XCTAssertEqual(try Data(contentsOf: left).dropFirst(4).prefix(4), Data("ftyp".utf8))
+        XCTAssertEqual(try Data(contentsOf: current), before)
+    }
+
+    // 名前は.m4a、中身はADTS。
+    private func writeADTS(to url: URL, seconds: Int) throws {
+        try writeAAC(to: directory.appendingPathComponent(UUID().uuidString), seconds: seconds, copyBeforeClosing: url, settings: [
+            AVAudioFileTypeKey: Int(kAudioFileAAC_ADTSType), AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: 44_100.0, AVNumberOfChannelsKey: 1
+        ])
+    }
+
     // copyBeforeClosing：録音中にアプリが落ちたときと同じ、閉じる前のファイルの写し。
-    private func writeAAC(to url: URL, seconds: Int, copyBeforeClosing: URL) throws {
+    private func writeAAC(to url: URL, seconds: Int, copyBeforeClosing: URL, settings: [String: Any] = [
+        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100.0, AVNumberOfChannelsKey: 1
+    ]) throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
         buffer.frameLength = buffer.frameCapacity
         try XCTUnwrap(buffer.floatChannelData?[0]).update(repeating: 0, count: Int(buffer.frameLength))
-        let file = try AVAudioFile(forWriting: url, settings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100.0, AVNumberOfChannelsKey: 1
-        ])
+        let file = try AVAudioFile(forWriting: url, settings: settings)
         for _ in 0..<seconds { try file.write(from: buffer) }
         try FileManager.default.copyItem(at: url, to: copyBeforeClosing)
     }

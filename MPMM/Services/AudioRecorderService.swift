@@ -65,6 +65,13 @@ class AudioRecorderService: NSObject, ObservableObject {
         await AVAudioApplication.requestRecordPermission()
     }
 
+    nonisolated static let recordingSettings: [String: Any] = [
+        AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+        AVSampleRateKey: 44100.0,
+        AVEncoderBitRateKey: 128000,
+        AVNumberOfChannelsKey: 1
+    ]
+
     // MARK: - 録音開始（FR-01）
     func startRecording(context: NSManagedObjectContext) async throws -> Recording {
         let session = AVAudioSession.sharedInstance()
@@ -87,14 +94,8 @@ class AudioRecorderService: NSObject, ObservableObject {
                                                  withIntermediateDirectories: true)
         var fileURL = recordingsDir.appendingPathComponent("\(recordingId.uuidString).m4a")
 
-        let settings: [String: Any] = [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 44100.0,
-            AVEncoderBitRateKey: 128000,
-            AVNumberOfChannelsKey: 1
-        ]
         do {
-            try begin(AVAudioRecorder(url: fileURL, settings: settings), recordingId: recordingId)
+            try begin(AVAudioRecorder(url: fileURL, settings: Self.recordingSettings), recordingId: recordingId)
         } catch {
             try? FileManager.default.removeItem(at: fileURL)
             deactivateSession()

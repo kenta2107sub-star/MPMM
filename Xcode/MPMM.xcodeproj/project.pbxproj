@@ -20,6 +20,7 @@
 		C78F2A98FB64968975AC3640 /* RecordingRecoveryServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EE292BB94B7549EFA740EA1 /* RecordingRecoveryServiceTests.swift */; };
 		CF02DE0BA1CB294BD17F81DC /* CloudTranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7289896DDB1F2A76575A551B /* CloudTranscriptionService.swift */; };
 		D8AEDB6ADE4A08DFDDF5CF82 /* RecordingRecoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCCF2BEDEBB09C2271869C29 /* RecordingRecoveryService.swift */; };
+		A1C0F1A2B3C4D5E6F7081902 /* RecordingFinalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081901 /* RecordingFinalizer.swift */; };
 		DB09877CCF4BFAF59953FFA5 /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A58C825BC1A1E7FE8452977 /* RecordingActivityAttributes.swift */; };
 		DF707478B712D50D16DA22EA /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A58C825BC1A1E7FE8452977 /* RecordingActivityAttributes.swift */; };
 		E3215A2A2FEECABF00016E7A /* MPMM.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = E3215A282FEECABF00016E7A /* MPMM.xcdatamodeld */; };
@@ -141,6 +142,7 @@
 		C7C9212C93CE3C4CC5151713 /* Theme.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		D7B1278385F202F960740B5B /* UsageTracker.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UsageTracker.swift; sourceTree = "<group>"; };
 		DCCF2BEDEBB09C2271869C29 /* RecordingRecoveryService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingRecoveryService.swift; sourceTree = "<group>"; };
+		A1C0F1A2B3C4D5E6F7081901 /* RecordingFinalizer.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingFinalizer.swift; sourceTree = "<group>"; };
 		E3215A292FEECABF00016E7A /* MPMM.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = MPMM.xcdatamodel; sourceTree = "<group>"; };
 		E3215A2C2FEECE3700016E7A /* RecordingStatus.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecordingStatus.swift; sourceTree = "<group>"; };
 		E3215A2D2FEECE3700016E7A /* Recording+Extensions.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Recording+Extensions.swift"; sourceTree = "<group>"; };
@@ -295,6 +297,7 @@
 				E3215A362FEECE3700016E7A /* TranscriptionService.swift */,
 				D7B1278385F202F960740B5B /* UsageTracker.swift */,
 				DCCF2BEDEBB09C2271869C29 /* RecordingRecoveryService.swift */,
+				A1C0F1A2B3C4D5E6F7081901 /* RecordingFinalizer.swift */,
 				7289896DDB1F2A76575A551B /* CloudTranscriptionService.swift */,
 				175E54A52ED5DA324698C5BC /* AutoSummarizeService.swift */,
 				E3FBFD01302F0475004F4DFB /* RecordingSyncService.swift */,
@@ -738,6 +741,7 @@
 				E3215A3D2FEECE3700016E7A /* SummarizationService.swift in Sources */,
 				9A833E5B1A172DCF113304AE /* UsageTracker.swift in Sources */,
 				D8AEDB6ADE4A08DFDDF5CF82 /* RecordingRecoveryService.swift in Sources */,
+				A1C0F1A2B3C4D5E6F7081902 /* RecordingFinalizer.swift in Sources */,
 				CF02DE0BA1CB294BD17F81DC /* CloudTranscriptionService.swift in Sources */,
 				DB09877CCF4BFAF59953FFA5 /* RecordingActivityAttributes.swift in Sources */,
 				9BAE4E1EBB35E7DBFBBDD528 /* RecordingControlIntents.swift in Sources */,
