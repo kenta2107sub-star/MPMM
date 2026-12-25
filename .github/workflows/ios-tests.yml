@@ -60,3 +60,22 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           # 1件も動いていないのに成功と見せない。
           [ "${count:-0}" -gt 0 ]
+
+  # Debugのテストでは見つからない、Releaseだけのビルドエラーを見つける。署名と配布はしない。
+  release-build:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build Release for iPhone
+        run: |
+          xcodebuild build \
+            -project Xcode/MPMM.xcodeproj -scheme MPMM -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -onlyUsePackageVersionsFromResolvedFile \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
