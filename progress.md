@@ -54,7 +54,7 @@ Codex運用導入日：`2026-08-27`
 | 同期許可の範囲 | ローカルの対象リポジトリ・ブランチ・操作を指定した承認の記録なし。CloudではPush・PR作成禁止 |
 | `codex/*` Pushの継続許可 | 未回答 |
 | `claude/*` Pushの継続許可 | 2026-12-25に許可（強制の上書きは除く）。`main` へのPushは毎回承認を得る |
-| GitHub Actions | `.github/workflows/ios-tests.yml` を追加。`macos-15`・Xcode 16.4・iOS 18.5 Simulatorで全テストを動かす |
+| GitHub Actions | `.github/workflows/ios-tests.yml` を追加。`macos-15-intel`・Xcode 16.4・iOS 18.5 Simulatorで全テストを動かす |
 | PR作成の継続許可 | 未回答 |
 | 直近のmain Push | 2026-12-24に承認を得て `9e32f4f` まで実行。リポジトリは公開のまま維持すると決定 |
 | ローカルworktree | 未設定 |
