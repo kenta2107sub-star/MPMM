@@ -1,0 +1,61 @@
+name: iOS Tests
+
+# 公開リポジトリのため、記録は誰でも見られる。秘密情報を登録しない。
+# 外部の人のコードを動かさないよう、pull_request では動かさない。
+on:
+  push:
+    branches: ["claude/**", "codex/**", main]
+    paths:
+      - "MPMM/**"
+      - "MPMMWidget/**"
+      - "Xcode/**"
+      - ".github/workflows/ios-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    defaults:
+      run:
+        # bash を明示すると pipefail が付き、tee を挟んでも xcodebuild の失敗が伝わる。
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run tests
+        run: |
+          xcodebuild test \
+            -project Xcode/MPMM.xcodeproj -scheme MPMM -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -parallel-testing-enabled NO \
+            CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO \
+            2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Summarize results
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/test.log"
+          [ -f "$log" ] || { echo "テストの記録がありません" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          # 件数の行はまとまりごとに出るため、いちばん多いものを全体とみなす。
+          count=$(sed -nE 's/.*Executed ([0-9]+) tests?,.*/\1/p' "$log" | sort -n | tail -1)
+          {
+            echo "実行したテスト：${count:-0}件"
+            echo '```'
+            grep -E "^Test Case .* failed|\.swift:[0-9]+:.*error:|^xcodebuild: error:" "$log" | sort -u | head -50 || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          # 1件も動いていないのに成功と見せない。
+          [ "${count:-0}" -gt 0 ]

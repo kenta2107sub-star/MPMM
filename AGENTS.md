@@ -72,6 +72,12 @@ XCTestは`xcodebuild -showdestinations`で利用可能なiOS Simulatorを確認�
 録音、バックグラウンド処理、WhisperKit、Gemini連携の実操作は、
 iOS 17以降のiPhone実機をUSB接続して検証する。
 
+全テストは、GitHub ActionsのMacでも動く（`.github/workflows/ios-tests.yml`）。
+`claude/**`・`codex/**`・`main`へのPushで、アプリ・テスト・Xcodeの設定が変わったときに始まる。
+修正は作業用ブランチで全件の成功を確かめてから`main`へ入れる。
+リポジトリは公開で、作業用ブランチのコードとテストの記録は誰でも見られるため、秘密情報を登録・出力しない。
+シミュレーターでの結果なので、上の実機検証の代わりにはしない。
+
 Codex CloudのLinuxコンテナにはXcodeとiOS SDKがないため、
 CloudではSwiftファイルの個別構文解析と運用設定検証だけを実行する。
 Cloudの静的確認コマンドは`.codex/cloud-setup.md`を正とし、
