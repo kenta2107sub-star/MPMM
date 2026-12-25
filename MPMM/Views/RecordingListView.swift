@@ -224,12 +224,9 @@ struct RecordingRowView: View {
             // 文字を大きくしたときは、日時と状態を縦に積む。
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                HStack(spacing: 10) {
-                    if let dateText { Text(dateText) }
-                    Text(recording.formattedDuration).font(.system(.footnote, design: .monospaced))
-                }
-                .font(.footnote)
-                .foregroundStyle(MPMMTheme.textSecondary)
+                Text([dateText, recording.formattedDuration].compactMap { $0 }.joined(separator: " ・ "))
+                    .font(.footnote)
+                    .foregroundStyle(MPMMTheme.textSecondary)
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 StatusBadge(status: recording.statusEnum)
             }

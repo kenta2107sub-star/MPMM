@@ -63,7 +63,6 @@ final class PlaybackViewModel: ObservableObject {
     func time(at position: Double) -> String { Self.format(position * service.duration) }
     var totalTime: String { Self.format(service.duration) }
 
-    // 一覧（Recording.formattedDuration）と同じ形にそろえる。
     nonisolated static func format(_ seconds: Double) -> String {
         let total = Int(seconds), h = total / 3600, m = (total % 3600) / 60, s = total % 60
         return h > 0 ? String(format: "%02d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)

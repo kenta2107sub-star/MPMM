@@ -107,16 +107,12 @@ extension Recording: Identifiable {
         RecordingStatus(rawValue: status ?? "idle") ?? .idle
     }
 
+    // FR-03：一覧で時刻と並べても長さと分かるよう、「:」ではなく単位を付ける。
     var formattedDuration: String {
-        let total = Int(duration)
-        let h = total / 3600
-        let m = (total % 3600) / 60
-        let s = total % 60
-        if h > 0 {
-            return String(format: "%02d:%02d:%02d", h, m, s)
-        } else {
-            return String(format: "%02d:%02d", m, s)
-        }
+        let total = Int(duration), h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        if h > 0 { return "\(h)時間" + (m > 0 ? "\(m)分" : "") }
+        if m > 0 { return "\(m)分" + (s > 0 ? "\(s)秒" : "") }
+        return "\(s)秒"
     }
 
     var formattedCreatedAt: String {

@@ -62,6 +62,15 @@ final class DisplayTextTests: XCTestCase {
         XCTAssertEqual(recording("定例 2026/12/25 10:15", createdAt).displayTitle, "定例 2026/12/25 10:15")
     }
 
+    func testFormattedDuration_isNotMistakenForClockTime() {
+        // 時刻（20:34）と並べるため、「:」を使わず単位を付ける。
+        let recording = Recording(context: context)
+        for (seconds, expected) in [(0.0, "0秒"), (10.9, "10秒"), (60, "1分"), (754, "12分34秒"), (3600, "1時間"), (3725, "1時間2分")] {
+            recording.duration = seconds
+            XCTAssertEqual(recording.formattedDuration, expected)
+        }
+    }
+
     func testDefaultTitle_isTreatedAsUnnamed() throws {
         // 録音を始めたときに付く題名の形が変わったら、ここで気づけるようにする。
         let createdAt = try date(2026, 12, 25, 10, 15)

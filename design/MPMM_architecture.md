@@ -374,7 +374,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Core/PersistenceController.swift` | `NSPersistentContainer` のシングルトン（`PersistenceController.shared`）を提供する。`viewContext` を全Serviceが共有する。プレビュー用の `inMemory: true` インスタンスも提供する |
 | `Core/Notifications.swift` | `Notification.Name` の拡張。`.mpmmStartRecording`（ウィジェットdeep link経由の録音開始通知）を定義する |
 | `Models/RecordingStatus.swift` | `status` 文字列のenum（`recording / idle / transcribing / transcribed / summarizing / summarized / error`）。表示ラベルとバッジ色（`MPMMTheme` の各色）を提供する |
-| `Models/Recording+Extensions.swift` | Recordingエンティティに `statusEnum`（`RecordingStatus` enum変換）・`formattedDuration`（`"mm:ss"` 形式文字列）・`formattedCreatedAt` を追加する |
+| `Models/Recording+Extensions.swift` | Recordingエンティティに `statusEnum`（`RecordingStatus` enum変換）・`formattedDuration`（`"12分34秒"` 形式文字列）・`formattedCreatedAt` を追加する |
 | `Models/DisplayText.swift` | 画面に出す文章を組み立てる。一覧の日付の見出し（`RecordingDates`）・表示名と検索（`Recording.displayTitle`）・段落（`TranscriptParagraphs`）・コピー用の形（`SummaryText`）・エラーの案内（`ErrorAdvice`）。保存されている文章は変えない |
 | `Theme/Theme.swift` | 黒基調+アンバーのデザインシステム。配色（`MPMMTheme`）・タイポグラフィ（serif見出し／mono数値）・NavigationBar/List外観の一括設定を提供する |
 | `Theme/Components.swift` | 共通のボタン（`MPMMFilledButtonStyle`。アンバーの上の文字は黒）・未処理とエラーの型（`StatePanel`）・段階の表示（`ProcessSteps`） |
