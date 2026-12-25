@@ -170,6 +170,10 @@ struct ErrorAdvice: Equatable {
     let message: String
     let code: Int?
     let needsSettings: Bool
+    let needsBalance: Bool
+
+    // 残高を取得するAPIは公開されていないため、AI Studioの画面を開く（FR-10）。
+    static let balanceURL = URL(string: "https://aistudio.google.com/billing")!
 
     // 番号から分かる範囲で原因を伝える。分からないときは決めつけず、保存された文言を出す。
     init(detail: String) {
@@ -178,6 +182,8 @@ struct ErrorAdvice: Equatable {
         switch code {
         case 400, 401, 403:
             message = "Gemini APIキーが正しくないか、使えない状態の可能性があります。録音は残っています。"
+        case 402:
+            message = "Geminiの残高がなくなった可能性があります。残高を足してから試してください。録音は残っています。"
         case 429:
             message = "Geminiの利用の上限に達したか、残高が足りない可能性があります。録音は残っています。"
         case .some(500...599):
@@ -186,5 +192,7 @@ struct ErrorAdvice: Equatable {
             message = codeText.map { detail.replacingCharacters(in: $0, with: "") } ?? detail
         }
         needsSettings = [400, 401, 403].contains(code)
+        // 要約の「クレジット不足」はコードなしで保存されるため、文言で見分ける。
+        needsBalance = message.contains("残高")
     }
 }

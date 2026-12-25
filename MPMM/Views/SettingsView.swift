@@ -109,6 +109,14 @@ struct SettingsView: View {
                             .font(.system(.subheadline, design: .monospaced))
                             .foregroundStyle(MPMMTheme.textPrimary)
                     }
+                    Link(destination: ErrorAdvice.balanceURL) {
+                        HStack {
+                            Text("AI Studioで残高を確認")
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.footnote).accessibilityHidden(true)
+                        }
+                        .foregroundStyle(MPMMTheme.accent)
+                    }
                     Button(role: .destructive) {
                         showResetUsageAlert = true
                     } label: {

@@ -181,6 +181,20 @@ final class DisplayTextTests: XCTestCase {
         XCTAssertTrue(ErrorAdvice(detail: "失敗しました（エラーコード: 429）。").message.contains("上限"))
     }
 
+    func testErrorAdvice_pointsToBalanceWhenCreditMayBeGone() {
+        // 残高が0になるとGeminiは402を返す。上限（429）と、要約の「クレジット不足」でも残高を確かめられるようにする。
+        let empty = ErrorAdvice(detail: "クラウド文字起こしに失敗しました（エラーコード: 402）。もう一度試してください。")
+        XCTAssertEqual(empty.code, 402)
+        XCTAssertEqual(empty.message, "Geminiの残高がなくなった可能性があります。残高を足してから試してください。録音は残っています。")
+        XCTAssertTrue(empty.needsBalance)
+        XCTAssertFalse(empty.needsSettings)
+
+        XCTAssertTrue(ErrorAdvice(detail: "失敗しました（エラーコード: 429）。").needsBalance)
+        XCTAssertTrue(ErrorAdvice(detail: SummaryDetailError.quotaExhausted.message).needsBalance)
+        for code in [403, 404, 503] { XCTAssertFalse(ErrorAdvice(detail: "失敗しました（エラーコード: \(code)）。").needsBalance) }
+        XCTAssertFalse(ErrorAdvice(detail: "ネットワーク接続を確認し、もう一度試してください。").needsBalance)
+    }
+
     func testErrorAdvice_keepsSavedMessageWhenCauseIsUnknown() {
         let unknown = ErrorAdvice(detail: "要約に失敗しました（エラーコード: 404）。もう一度試してください。")
         XCTAssertEqual(unknown.code, 404)

@@ -361,7 +361,8 @@ struct RecordingDetailView: View {
                           footnote: advice.code.map { "コード \($0)" }) {
             VStack(spacing: 12) {
                 if advice.needsSettings { Button("設定を開く") { showSettings = true }.buttonStyle(.mpmmPrimary) }
-                if let retry { Button("もう一度試す", action: retry).buttonStyle(MPMMFilledButtonStyle(isPrimary: !advice.needsSettings)) }
+                if advice.needsBalance { Link("AI Studioで残高を確認", destination: ErrorAdvice.balanceURL).buttonStyle(.mpmmPrimary) }
+                if let retry { Button("もう一度試す", action: retry).buttonStyle(MPMMFilledButtonStyle(isPrimary: !advice.needsSettings && !advice.needsBalance)) }
             }
         }
     }
