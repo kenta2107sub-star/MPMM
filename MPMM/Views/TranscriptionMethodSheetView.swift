@@ -49,6 +49,7 @@ struct TranscriptionMethodSheetView: View {
     let onSelect: (TranscriptionMethod, SummaryFormat?) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showCloudConfirm = false
     @State private var chosenFormat: SummaryFormat?
 
@@ -72,14 +73,15 @@ struct TranscriptionMethodSheetView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            // 録音直後に名前と形式の欄が加わっても、両方の実行ボタンが1画面に収まる間隔にする。
+            VStack(alignment: .leading, spacing: 12) {
                 if let name {
                     header("録音の名前", showsDismiss: true)
-                    nameField(name).padding(.bottom, 4)
+                    nameField(name)
                 }
                 if AutoSummarizeService.isEnabled {
                     header("要約の形式", showsDismiss: name == nil)
-                    SummaryFormatPicker(selection: format).padding(.bottom, 4)
+                    SummaryFormatPicker(selection: format)
                 }
                 header("文字起こしの方法", showsDismiss: name == nil && !AutoSummarizeService.isEnabled)
 
@@ -91,7 +93,7 @@ struct TranscriptionMethodSheetView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 18)
+            .padding(.top, 12)
             .padding(.bottom, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -153,14 +155,16 @@ struct TranscriptionMethodSheetView: View {
                 }
             }
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: showsDismiss ? 44 : nil)
+        .padding(.top, showsDismiss ? 0 : 6)
     }
 
     // 送信と料金の注意は、押すボタンのすぐ上に出す。
     private func methodCard(_ card: TranscriptionMethodCard, isPrimary: Bool, action: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(card.title).font(.headline).foregroundStyle(MPMMTheme.textPrimary)
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 0))
+            layout {
                 metric("時間の目安", card.time)
                 metric("費用", card.cost)
             }
@@ -168,19 +172,22 @@ struct TranscriptionMethodSheetView: View {
                 ForEach(card.notes, id: \.text) { note($0.symbol, $0.text) }
             }
             Button(card.button, action: action)
-                .buttonStyle(MPMMFilledButtonStyle(isPrimary: isPrimary))
+                .buttonStyle(MPMMFilledButtonStyle(isPrimary: isPrimary, height: 46))
                 .padding(.top, 2)
         }
-        .padding(16)
+        .padding(14)
         .background(MPMMTheme.background, in: RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium))
     }
 
     private func metric(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value).font(.system(.title3, design: .monospaced).weight(.medium)).foregroundStyle(MPMMTheme.textPrimary)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label).font(.caption).foregroundStyle(MPMMTheme.textSecondary)
+            Text(value).font(.system(.title3, design: .monospaced).weight(.medium)).foregroundStyle(MPMMTheme.textPrimary)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func note(_ symbol: String, _ text: String) -> some View {

@@ -327,7 +327,7 @@ struct RecordingDetailView: View {
                 Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(MPMMTheme.errorColor)
                 Text("作り直せませんでした").font(.subheadline.weight(.semibold)).foregroundStyle(MPMMTheme.textPrimary)
             }
-            Text(advice.message + "今の要約は残っています。")
+            Text(advice.message.replacingOccurrences(of: "録音は残っています。", with: "") + "今の要約は残っています。")
                 .font(.footnote).foregroundStyle(MPMMTheme.textSecondary).lineSpacing(3)
             HStack(spacing: 24) {
                 if advice.needsBalance { Link("AI Studioで残高を確認", destination: ErrorAdvice.balanceURL) }
@@ -337,12 +337,14 @@ struct RecordingDetailView: View {
                 }
             }
             .font(.footnote.weight(.semibold))
+            .multilineTextAlignment(.leading)
             .foregroundStyle(MPMMTheme.accent)
             .frame(minHeight: 44)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.top, 12)
+        .padding(.bottom, 4)
         .background(MPMMTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium))
         .padding(.bottom, 16)
     }
