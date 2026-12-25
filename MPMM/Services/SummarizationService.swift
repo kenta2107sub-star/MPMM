@@ -68,6 +68,15 @@ class SummarizationService {
         guard let apiKey = KeychainService.load(key: "GeminiAPIKey"), !apiKey.isEmpty else {
             throw SummarizationError.apiKeyMissing
         }
+        try await summarize(recordingId: recordingId, context: context) { try await self.callGemini(prompt: $0, apiKey: apiKey) }
+    }
+
+    func summarize(
+        recordingId: UUID,
+        context: NSManagedObjectContext,
+        formats: SummaryFormatStore = .init(),
+        send: @MainActor (String) async throws -> String
+    ) async throws {
 
         let transcriptionText: String = await context.perform {
             Transcription.fetch(for: recordingId, context: context)?.text ?? ""
@@ -97,8 +106,9 @@ class SummarizationService {
         do {
             guard let summaryText = try await makeSummary(
                 of: transcriptionText,
+                format: formats.format(for: recordingId),
                 recordingExists: { await context.perform { !Recording.wasDeleted(recordingId, in: context) } },
-                send: { try await self.callGemini(prompt: $0, apiKey: apiKey) }
+                send: send
             ) else { return }
 
             await context.perform {
@@ -118,10 +128,10 @@ class SummarizationService {
                 try? context.save()
             }
         } catch let error as SummarizationError {
-            await updateStatus(.error, detail: Self.detailMessage(for: error), recordingId: recordingId, context: context)
+            await recordFailure(Self.detailMessage(for: error), recordingId: recordingId, context: context)
             throw error
         } catch {
-            await updateStatus(.error, detail: "ネットワーク接続を確認し、もう一度試してください。", recordingId: recordingId, context: context)
+            await recordFailure("ネットワーク接続を確認し、もう一度試してください。", recordingId: recordingId, context: context)
             throw SummarizationError.networkError(error)
         }
     }
@@ -129,10 +139,11 @@ class SummarizationService {
     // 分けて送る途中で録音が削除されたら、残りを送らずnilを返す（FR-12）。
     func makeSummary(
         of text: String,
+        format: SummaryFormat = .standard,
         recordingExists: @MainActor () async -> Bool,
         send: @MainActor (String) async throws -> String
     ) async throws -> String? {
-        guard text.count > chunkSize else { return try await send(makePrompt(text)) }
+        guard text.count > chunkSize else { return try await send(format.prompt(for: text)) }
 
         let chunks = stride(from: 0, to: text.count, by: chunkSize).map { offset -> String in
             let start = text.index(text.startIndex, offsetBy: offset)
@@ -142,10 +153,10 @@ class SummarizationService {
         var partialSummaries: [String] = []
         for chunk in chunks {
             guard await recordingExists() else { return nil }
-            partialSummaries.append(try await send(makePrompt(chunk)))
+            partialSummaries.append(try await send(format.prompt(for: chunk)))
         }
         guard await recordingExists() else { return nil }
-        return try await send(makeMergePrompt(partialSummaries.joined(separator: "\n\n---\n\n")))
+        return try await send(format.mergePrompt(partialSummaries.joined(separator: "\n\n---\n\n")))
     }
 
     // コードレビュー🟡1対応：バックグラウンド経由（AutoSummarizeService等）で失敗した場合も
@@ -211,143 +222,13 @@ class SummarizationService {
         }
     }
 
-    // MARK: - プロンプト
-    private func makePrompt(_ text: String) -> String {
-        """
-        以下は音声の文字起こしテキストです。内容を分析し、適切な形式でまとめてください。
-
-        【重要】文字起こしは自動生成のため、誤変換・不自然な語句・意味の通らない表現が含まれる場合があります。
-        前後の文脈・話の流れから正しい意味を推測し、内容が成立するよう補完した上でまとめてください。
-
-        【判定ルール】以下の6種類から最も適切なものを1つ選んでまとめてください。
-        - 複数人の議論・質疑応答・意思決定が含まれる → 「会議・ミーティング」
-        - 手順・操作・やり方の説明が中心 → 「作業説明」
-        - 1人が聴衆に向けて教育的・情報的な内容を話している → 「講演・セミナー」
-        - 2者間の質問と回答のやり取りが中心 → 「インタビュー」
-        - アイデア出しや発散的な議論（決定事項がほぼない） → 「ブレスト」
-        - どれにも当てはまらない、または判断できない → 「一般メモ」
-
-        ---
-
-        【会議・ミーティングの場合】
-        # 議事録
-
-        ## 概要（3行以内）
-        ミーティングの目的・結論を簡潔にまとめる。
-
-        ## 議題・討議内容
-        - 議題1：内容の要点
-
-        ## 決定事項
-        - 決定1（なければ「なし」と記載）
-
-        ## アクションアイテム
-        | 担当 | 内容 | 期限 |
-        |---|---|---|
-        （なければ「なし」と記載）
-
-        ---
-
-        【作業説明の場合】
-        # 作業まとめ
-
-        ## 概要（3行以内）
-        作業の目的・対象を簡潔に説明する。
-
-        ## 手順
-        1. ステップ1
-        2. ステップ2
-
-        ## ポイント・注意事項
-        - 注意点1（なければ「なし」と記載）
-
-        ## 確認事項
-        - 確認項目1（なければ「なし」と記載）
-
-        ---
-
-        【講演・セミナーの場合】
-        # 講演まとめ
-
-        ## 概要（3行以内）
-        講演のテーマ・目的・結論を簡潔にまとめる。
-
-        ## 主要ポイント
-        - ポイント1
-        - ポイント2
-
-        ## キーワード・用語
-        - 用語1：説明（なければ「なし」と記載）
-
-        ## 学び・気づき
-        - 気づき1（なければ「なし」と記載）
-
-        ---
-
-        【インタビューの場合】
-        # インタビューまとめ
-
-        ## 概要（3行以内）
-        インタビューのテーマ・対象を簡潔にまとめる。
-
-        ## Q&A
-        **Q：質問内容**
-        A：回答内容
-        （主要なやり取りを列挙する）
-
-        ## キーポイント
-        - 重要な発言・回答（なければ「なし」と記載）
-
-        ---
-
-        【ブレストの場合】
-        # ブレストまとめ
-
-        ## テーマ
-        ブレストのテーマ・目的を1行で記載する。
-
-        ## 出たアイデア
-        - アイデア1
-        - アイデア2
-
-        ## 有望なアイデア・次のステップ
-        - アイデム（なければ「なし」と記載）
-
-        ## キーワード
-        - キーワード1（なければ「なし」と記載）
-
-        ---
-
-        【一般メモの場合】
-        # メモまとめ
-
-        ## 概要（3行以内）
-        内容のテーマ・目的を簡潔にまとめる。
-
-        ## 主な内容
-        - ポイント1
-        - ポイント2
-
-        ## 補足・気になる点
-        - 補足事項（なければ「なし」と記載）
-
-        ---
-        【文字起こしテキスト】
-        \(text)
-        """
-    }
-
-    private func makeMergePrompt(_ summaries: String) -> String {
-        """
-        以下の複数の部分要約を1つにまとめてください。
-        元の内容の種類（会議・作業説明・講演・インタビュー・ブレスト・一般メモ）に合わせた形式を維持してください。
-        【重要】文字起こし由来の誤変換・不自然な表現は文脈から補完して成立する内容にしてください。
-
-        \(summaries)
-        """
-    }
-
     // MARK: - ヘルパー
+    // 作り直しの失敗では、今の要約をそのまま読めるよう「要約済み」に戻す（FR-05）。
+    private func recordFailure(_ detail: String, recordingId: UUID, context: NSManagedObjectContext) async {
+        let hasSummary = await context.perform { Summary.fetch(for: recordingId, context: context)?.text?.isEmpty == false }
+        await updateStatus(hasSummary ? .summarized : .error, detail: hasSummary ? nil : detail, recordingId: recordingId, context: context)
+    }
+
     // detailを指定した場合はRecording.lastErrorDetailに保存する（コードレビュー🟡1対応）。
     // 指定しない場合（既定値nil）はエラー以外の状態への遷移とみなし、前回のエラー詳細をクリアする
     private func updateStatus(_ status: RecordingStatus, detail: String? = nil, recordingId: UUID, context: NSManagedObjectContext) async {

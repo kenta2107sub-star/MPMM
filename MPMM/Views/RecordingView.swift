@@ -140,7 +140,8 @@ struct RecordingView: View {
                     dismissLabel: "あとで",
                     name: $name,
                     recentNames: RecordingViewModel.recentNames(context: viewContext)
-                ) { method in
+                ) { method, format in
+                    if let format, let id = viewModel.pendingRecordingId { SummaryFormatStore().choose(format, for: id) }
                     if method == .cloud, !CloudTranscriptionService.hasAPIKey {
                         needsAPIKey = true
                         return

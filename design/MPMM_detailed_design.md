@@ -1123,6 +1123,8 @@ enum AutoSummarizeService {
 
 - **`@MainActor` にした理由（コードレビュー🔴2対応・2026-08-01）**：`beginBackgroundTask` の `expirationHandler` と `defer` の両方から同じ `bgTask` 変数を捕捉する必要があり、非MainActor関数内では Swift 6 の並行性チェックで「reference to captured var in concurrently-executing code」となりビルドが通らない。`TranscriptionService.swift` と同じ捕捉パターンに揃えるため、クラス全体を `@MainActor` にした
 - **`expirationHandler` は必ず指定する（コードレビュー🔴2対応）**：以前は省略（nil）していた。Apple公式ドキュメントでは `beginBackgroundTask` は必ず `endBackgroundTask` と対にする必要があり、怠るとwatchdogによってアプリごと強制終了される（バックグラウンドタスク不具合の最大要因とされている）。猶予切れ時に自前で `endBackgroundTask` を呼ぶハンドラを渡す
+- **形式は送る直前に `SummaryFormatStore().format(for: recordingId)` で読む**：要約を始める入口は3つ（録音停止直後・SCR-02・`AutoSummarizeService`）あるが、どれも `summarize(recordingId:)` を通るため、読み取りはここだけで済む
+- **作り直しに失敗したら今の要約を残す**：Summaryがすでにあるときは `status` を `summarized` に戻し、エラーは呼び出し元に投げる。`RecordingDetailViewModel` は `remakeError` に入れ、SCR-02がアラートで伝える
 - **HTTP 429 は `quotaExhausted` として区別する**：APIクレジット枯渇はユーザーの取るべき行動（残高確認）が他のHTTPエラーと異なるため、専用のエラーケースにして専用文言を出す（FR-05 エラー⑤）
 - **失敗時は `Recording.lastErrorDetail` に詳細を残す（コードレビュー🟡1対応）**：`AutoSummarizeService`（FR-18）経由のバックグラウンド要約はViewModelを経由しないため、失敗の詳細が画面に出せなかった。`detailMessage(for:)` で `SummarizationError` を文言に変換し、`updateStatus(_:detail:...)` で保存する。成功時は `nil` にクリアする
 
@@ -1220,7 +1222,7 @@ class SummarizationService {
         do {
             let summaryText: String
             if transcriptionText.count <= chunkSize {
-                summaryText = try await callGemini(prompt: makePrompt(transcriptionText), apiKey: apiKey)
+                summaryText = try await callGemini(prompt: format.prompt(for: transcriptionText), apiKey: apiKey)
             } else {
                 let chunks = stride(from: 0, to: transcriptionText.count, by: chunkSize).map { offset -> String in
                     let start = transcriptionText.index(transcriptionText.startIndex, offsetBy: offset)
@@ -1232,12 +1234,12 @@ class SummarizationService {
                 for chunk in chunks {
                     // FR-12：途中で録音が削除されたら、残りを送らない（まとめの1回の前でも同じ確認をする）
                     guard await recordingExists() else { return }
-                    let partial = try await callGemini(prompt: makePrompt(chunk), apiKey: apiKey)
+                    let partial = try await callGemini(prompt: format.prompt(for: chunk), apiKey: apiKey)
                     partialSummaries.append(partial)
                 }
                 guard await recordingExists() else { return }
                 summaryText = try await callGemini(
-                    prompt: makeMergePrompt(partialSummaries.joined(separator: "\n\n---\n\n")),
+                    prompt: format.mergePrompt(partialSummaries.joined(separator: "\n\n---\n\n")),
                     apiKey: apiKey
                 )
             }
@@ -1330,140 +1332,7 @@ class SummarizationService {
     }
 
     // MARK: - プロンプト
-    private func makePrompt(_ text: String) -> String {
-        """
-        以下は音声の文字起こしテキストです。内容を分析し、適切な形式でまとめてください。
-
-        【重要】文字起こしは自動生成のため、誤変換・不自然な語句・意味の通らない表現が含まれる場合があります。
-        前後の文脈・話の流れから正しい意味を推測し、内容が成立するよう補完した上でまとめてください。
-
-        【判定ルール】以下の6種類から最も適切なものを1つ選んでまとめてください。
-        - 複数人の議論・質疑応答・意思決定が含まれる → 「会議・ミーティング」
-        - 手順・操作・やり方の説明が中心 → 「作業説明」
-        - 1人が聴衆に向けて教育的・情報的な内容を話している → 「講演・セミナー」
-        - 2者間の質問と回答のやり取りが中心 → 「インタビュー」
-        - アイデア出しや発散的な議論（決定事項がほぼない） → 「ブレスト」
-        - どれにも当てはまらない、または判断できない → 「一般メモ」
-
-        ---
-
-        【会議・ミーティングの場合】
-        # 議事録
-
-        ## 概要（3行以内）
-        ミーティングの目的・結論を簡潔にまとめる。
-
-        ## 議題・討議内容
-        - 議題1：内容の要点
-
-        ## 決定事項
-        - 決定1（なければ「なし」と記載）
-
-        ## アクションアイテム
-        | 担当 | 内容 | 期限 |
-        |---|---|---|
-        （なければ「なし」と記載）
-
-        ---
-
-        【作業説明の場合】
-        # 作業まとめ
-
-        ## 概要（3行以内）
-        作業の目的・対象を簡潔に説明する。
-
-        ## 手順
-        1. ステップ1
-        2. ステップ2
-
-        ## ポイント・注意事項
-        - 注意点1（なければ「なし」と記載）
-
-        ## 確認事項
-        - 確認項目1（なければ「なし」と記載）
-
-        ---
-
-        【講演・セミナーの場合】
-        # 講演まとめ
-
-        ## 概要（3行以内）
-        講演のテーマ・目的・結論を簡潔にまとめる。
-
-        ## 主要ポイント
-        - ポイント1
-        - ポイント2
-
-        ## キーワード・用語
-        - 用語1：説明（なければ「なし」と記載）
-
-        ## 学び・気づき
-        - 気づき1（なければ「なし」と記載）
-
-        ---
-
-        【インタビューの場合】
-        # インタビューまとめ
-
-        ## 概要（3行以内）
-        インタビューのテーマ・対象を簡潔にまとめる。
-
-        ## Q&A
-        **Q：質問内容**
-        A：回答内容
-        （主要なやり取りを列挙する）
-
-        ## キーポイント
-        - 重要な発言・回答（なければ「なし」と記載）
-
-        ---
-
-        【ブレストの場合】
-        # ブレストまとめ
-
-        ## テーマ
-        ブレストのテーマ・目的を1行で記載する。
-
-        ## 出たアイデア
-        - アイデア1
-        - アイデア2
-
-        ## 有望なアイデア・次のステップ
-        - アイデム（なければ「なし」と記載）
-
-        ## キーワード
-        - キーワード1（なければ「なし」と記載）
-
-        ---
-
-        【一般メモの場合】
-        # メモまとめ
-
-        ## 概要（3行以内）
-        内容のテーマ・目的を簡潔にまとめる。
-
-        ## 主な内容
-        - ポイント1
-        - ポイント2
-
-        ## 補足・気になる点
-        - 補足事項（なければ「なし」と記載）
-
-        ---
-        【文字起こしテキスト】
-        \(text)
-        """
-    }
-
-    private func makeMergePrompt(_ summaries: String) -> String {
-        """
-        以下の複数の部分要約を1つにまとめてください。
-        元の内容の種類（会議・作業説明・講演・インタビュー・ブレスト・一般メモ）に合わせた形式を維持してください。
-        【重要】文字起こし由来の誤変換・不自然な表現は文脈から補完して成立する内容にしてください。
-
-        \(summaries)
-        """
-    }
+    // 指示文は SummaryFormat.prompt(for:) と mergePrompt(_:)（Models/SummaryFormat.swift）にある
 
     // MARK: - ヘルパー
     // detailを指定した場合はRecording.lastErrorDetailに保存する（コードレビュー🟡1対応）。

@@ -284,7 +284,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │   │   ├── TranscriptionService.swift # WhisperKitのラッパー（シングルトン・モデル初期化・文字起こし実行。オンデバイス方式・FR-04）
 │   │   ├── CloudTranscriptionService.swift # background URLSessionでGemini APIに音声を送るクラウド文字起こし（FR-17）
 │   │   ├── TranscriptionEstimator.swift # 方式選択シート用の処理時間・費用の推定計算（NF-08・FR-16）
-│   │   ├── SummarizationService.swift # Gemini API通信（URLSession・プロンプト組み立て・チャンク分割）
+│   │   ├── SummarizationService.swift # Gemini API通信（URLSession・チャンク分割。指示文はSummaryFormat）
 │   │   ├── AutoSummarizeService.swift # 起動時と前面に戻ったときに、未要約の録音を要約する（FR-18）
 │   │   ├── KeychainService.swift      # Keychain CRUD（save / load / delete）
 │   │   ├── UsageTracker.swift         # Gemini API利用トークン数の自己集計・概算料金の算出（FR-10）
@@ -300,6 +300,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │   ├── Models/
 │   │   ├── RecordingStatus.swift      # status文字列のenum定義とStatusBadge用Computed Property
 │   │   ├── Recording+Extensions.swift # Recordingエンティティの拡張（statusEnum・formattedDuration等）
+│   │   ├── SummaryFormat.swift        # 要約の3つの形式（名前・説明・Geminiへの指示文）と、録音ごとの記憶（FR-05）
 │   │   └── DisplayText.swift          # 画面に出す文章の組み立て（日付の見出し・表示名・段落・コピーの形・エラーの案内）
 │   │
 │   ├── Theme/
@@ -310,6 +311,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │   └── Tests/                         # MPMMTestsターゲットのユニットテスト
 │       ├── RecordingStatusTests.swift
 │       ├── ScreenLogicTests.swift     # 画面の文章と操作の判断
+│       ├── SummaryFormatTests.swift   # 要約の3つの形式と作り直し
 │       ├── UsageTrackerTests.swift
 │       └── RecordingRecoveryServiceTests.swift
 │
@@ -357,7 +359,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Services/TranscriptionService.swift` | WhisperKitのシングルトンインスタンスを保持する。`initialize()` で `openai_whisper-large-v3_turbo` 固定でモデルを初期化し（準備に成功した保存先を `UserDefaults` に覚え、次回からは通信せずに使う。`isInitializing` はダウンロードの呼び出し中だけ `true`。FR-00）、`transcribe(recordingId:)` で文字起こしを実行する。`UIApplication.shared.beginBackgroundTask` でバックグラウンド実行猶予を確保する。Core Dataへの保存と `Recording.status` の更新も担う。`@MainActor` で `PersistenceController.shared.viewContext` を使用する |
 | `Services/CloudTranscriptionService.swift` | シングルトン（`.shared`）。`URLSessionConfiguration.background` で構成したセッションを使い、音声をbase64で埋め込んだリクエストをGemini APIへアップロードする（FR-17）。74MBを超える音声は、送信用に軽くしたコピー（AAC・モノラル・16kHz・32kbps）を作って送る。アプリ終了後の転送完了にも対応するため、taskIdentifier→recordingIdの対応表を`UserDefaults`に永続化し、`reattachSession()`で復元する。アップロード用の一時ファイルは `Application Support/PendingUploads/` に置き（tmpはバックグラウンド中に消去されるため）、iCloudバックアップから除外する。`cleanupOrphanedPendingUploads()` で起動時に孤立ファイルを掃除する。`cancelOrphanedUploads(context:)` で、録音が削除された送信を取り消す（FR-12） |
 | `Services/TranscriptionEstimator.swift` | 録音時間から、オンデバイス方式の推定処理時間（NF-08で自己計測した実測レートを使用）とクラウド方式の概算費用（円）を算出する。`TranscriptionMethodSheetView` の表示専用（FR-16） |
-| `Services/SummarizationService.swift` | シングルトン・`@MainActor`。Gemini APIへの通信を担う。プロンプト組み立て（6分類判定・FR-05）・チャンク分割（30,000文字超。途中で録音が削除されたら残りを送らない）・`URLSession` でのPOST送信・レスポンスのJSONデコードを行う。`beginBackgroundTask`（`expirationHandler` 付き）で画面ロック中の実行猶予を確保する。HTTP 429 は `quotaExhausted` として区別する。`usageMetadata` を `UsageTracker` に記録する。Core Dataへの保存と `Recording.status`・`lastErrorDetail` の更新も担う |
+| `Services/SummarizationService.swift` | シングルトン・`@MainActor`。Gemini APIへの通信を担う。録音ごとの形式（`SummaryFormat`）の指示文を使った送信・チャンク分割（30,000文字超。途中で録音が削除されたら残りを送らない）・`URLSession` でのPOST送信・レスポンスのJSONデコードを行う。`beginBackgroundTask`（`expirationHandler` 付き）で画面ロック中の実行猶予を確保する。HTTP 429 は `quotaExhausted` として区別する。`usageMetadata` を `UsageTracker` に記録する。Core Dataへの保存と `Recording.status`・`lastErrorDetail` の更新も担う |
 | `Services/AutoSummarizeService.swift` | アプリ起動時・前面に戻ったとき・前面でクラウド文字起こし（FR-17）が終わったとき・詳細画面からのオンデバイス文字起こし（FR-04）が終わったときに実行。まだ要約されていない録音（`status == "transcribed"` かつ要約なし）を拾い、`SummarizationService` を呼び出す（FR-18）。レート制限を考慮し並列実行せず1件ずつ順に処理し、アプリが前面から外れたら残りは次に戻ったときに回す。設定の「文字起こしの後に自動で要約する」がOFFの場合は何もしない。`RecordingRecoveryService`（状態を戻すだけ）とは目的が異なるため別ファイルに分離している |
 | `Services/KeychainService.swift` | `kSecClassGenericPassword` を使ったKeychain CRUD（`save` / `load` / `delete`）を提供する静的クラス。アプリ全体で唯一のシークレット保存先 |
 | `Services/UsageTracker.swift` | Gemini APIレスポンスの `usageMetadata` から入力/出力トークン数を `UserDefaults` に累積し、公開単価（gemini-3.5-flash-lite基準）から概算利用料金（円換算）を算出するシングルトン（FR-10） |
@@ -375,6 +377,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Core/Notifications.swift` | `Notification.Name` の拡張。`.mpmmStartRecording`（ウィジェットdeep link経由の録音開始通知）を定義する |
 | `Models/RecordingStatus.swift` | `status` 文字列のenum（`recording / idle / transcribing / transcribed / summarizing / summarized / error`）。表示ラベルとバッジ色（`MPMMTheme` の各色）を提供する |
 | `Models/Recording+Extensions.swift` | Recordingエンティティに `statusEnum`（`RecordingStatus` enum変換）・`formattedDuration`（`"12分34秒"` 形式文字列）・`formattedCreatedAt` を追加する |
+| `Models/SummaryFormat.swift` | 要約の3つの形式（標準・要点だけ・詳しい記録）の名前・説明・指示文と、録音ごとに選んだ形式の記憶（`SummaryFormatStore`）。Core Dataの形を変えないため `UserDefaults` に置く |
 | `Models/DisplayText.swift` | 画面に出す文章を組み立てる。一覧の日付の見出し（`RecordingDates`）・表示名と検索（`Recording.displayTitle`）・段落（`TranscriptParagraphs`）・コピー用の形（`SummaryText`）・エラーの案内（`ErrorAdvice`）。保存されている文章は変えない |
 | `Theme/Theme.swift` | 黒基調+アンバーのデザインシステム。配色（`MPMMTheme`）・タイポグラフィ（serif見出し／mono数値）・NavigationBar/List外観の一括設定を提供する |
 | `Theme/Components.swift` | 共通のボタン（`MPMMFilledButtonStyle`。アンバーの上の文字は黒）・未処理とエラーの型（`StatePanel`）・段階の表示（`ProcessSteps`） |
@@ -457,6 +460,8 @@ iOSアプリのため `.env` ファイルは使用しない。シークレット
 | `geminiUsageOutputTokens` | Int | Gemini APIの累積出力トークン数（`UsageTracker`・FR-10） |
 | `hasUsedCloudTranscription` | Bool | クラウド方式を一度でも使ったか。初回のみ方式選択シートに説明を出すために使う（FR-16） |
 | `onDeviceTranscriptionSamples` | Data | オンデバイス文字起こしの実測サンプル。推定処理時間の算出に使う（`TranscriptionEstimator`・NF-08） |
+| `lastSummaryFormat` | String | 前回選んだ要約の形式（FR-05） |
+| `summaryFormats` | [String: String] | recordingId→選んだ要約の形式。もうない録音の分は起動時に消す（FR-05） |
 | `cloudTranscriptionPendingTasks` | [String: String] | background URLSessionのtaskIdentifier→recordingId対応表。プロセス終了をまたいで結果を紐づけるために永続化する（FR-17） |
 
 > ⚠️ 文字起こしモデルは `openai_whisper-large-v3_turbo` にコード上で固定しており、UserDefaultsのキーも設定UIも持たない（「作らないこと」参照）。

@@ -43,10 +43,14 @@ struct TranscriptionMethodSheetView: View {
     /// FR-14：録音を止めた直後だけ、名前を付けられるようにする。
     var name: Binding<String>? = nil
     var recentNames: [String] = []
-    let onSelect: (TranscriptionMethod) -> Void
+    /// FR-05：最初に選ばれている、要約の形式。
+    var initialFormat = SummaryFormatStore().format(for: nil)
+    /// 要約の形式は、自動要約がオフで選ばなかったときはnil。
+    let onSelect: (TranscriptionMethod, SummaryFormat?) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var showCloudConfirm = false
+    @State private var chosenFormat: SummaryFormat?
 
     private var onDeviceEstimateText: String {
         if let seconds = TranscriptionEstimator.estimateOnDeviceSeconds(forDurationSeconds: durationSeconds) {
@@ -73,7 +77,11 @@ struct TranscriptionMethodSheetView: View {
                     header("録音の名前", showsDismiss: true)
                     nameField(name).padding(.bottom, 4)
                 }
-                header("文字起こしの方法", showsDismiss: name == nil)
+                if AutoSummarizeService.isEnabled {
+                    header("要約の形式", showsDismiss: name == nil)
+                    SummaryFormatPicker(selection: format).padding(.bottom, 4)
+                }
+                header("文字起こしの方法", showsDismiss: name == nil && !AutoSummarizeService.isEnabled)
 
                 methodCard(.onDevice(time: onDeviceEstimateText, autoSummarize: AutoSummarizeService.isEnabled), isPrimary: true) {
                     select(.onDevice)
@@ -88,7 +96,7 @@ struct TranscriptionMethodSheetView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(MPMMTheme.surface.ignoresSafeArea())
-        .presentationDetents(name == nil ? [.fraction(0.74), .large] : [.large])
+        .presentationDetents(name == nil && !AutoSummarizeService.isEnabled ? [.fraction(0.74), .large] : [.large])
         .presentationDragIndicator(.visible)
         .alert("音声データをGoogleに送信します", isPresented: $showCloudConfirm) {
             Button("同意して実行") { select(.cloud) }
@@ -96,6 +104,10 @@ struct TranscriptionMethodSheetView: View {
         } message: {
             Text("クラウド文字起こしでは、録音の音声ファイルがGemini APIに送信されます。この確認は初回のみ表示されます。")
         }
+    }
+
+    private var format: Binding<SummaryFormat> {
+        Binding { chosenFormat ?? initialFormat } set: { chosenFormat = $0 }
     }
 
     private func nameField(_ name: Binding<String>) -> some View {
@@ -178,11 +190,12 @@ struct TranscriptionMethodSheetView: View {
         }
     }
 
+    @MainActor
     private func select(_ method: TranscriptionMethod) {
         if method == .cloud {
             UserDefaults.standard.set(true, forKey: "hasUsedCloudTranscription")
         }
-        onSelect(method)
+        onSelect(method, AutoSummarizeService.isEnabled ? format.wrappedValue : nil)
         dismiss()
     }
 }

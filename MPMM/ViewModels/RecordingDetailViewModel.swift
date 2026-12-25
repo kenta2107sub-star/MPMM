@@ -79,6 +79,8 @@ class RecordingDetailViewModel: ObservableObject {
     @Published var isSummarizing: Bool = false
     @Published var transcriptionError: TranscriptionDetailError? = nil
     @Published var summaryError: SummaryDetailError? = nil
+    /// 作り直しの失敗。今の要約は残っているため、画面を替えずにアラートで伝える（FR-05）。
+    @Published var remakeError: SummaryDetailError? = nil
     @Published var showMethodSheet: Bool = false
     @Published var showAPIKeyAlert: Bool = false
 
@@ -151,6 +153,10 @@ class RecordingDetailViewModel: ObservableObject {
             summaryError = .networkError
         } catch {
             summaryError = .parseFailed
+        }
+        if let error = summaryError, Summary.fetch(for: recordingId, context: context)?.text?.isEmpty == false {
+            summaryError = nil
+            remakeError = error
         }
         isSummarizing = false
     }

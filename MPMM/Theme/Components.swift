@@ -104,3 +104,38 @@ struct ProcessSteps: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+// MARK: - 要約の形式の選択（FR-05）
+
+struct SummaryFormatPicker: View {
+    @Binding var selection: SummaryFormat
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                ForEach(SummaryFormat.allCases) { format in
+                    let isSelected = format == selection
+                    Button { selection = format } label: {
+                        Text(format.name)
+                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? MPMMTheme.textPrimary : MPMMTheme.textSecondary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(MPMMTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium)
+                                    .strokeBorder(isSelected ? MPMMTheme.accent : MPMMTheme.border, lineWidth: isSelected ? 2 : 1)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            Text(selection.explanation)
+                .font(.footnote)
+                .foregroundStyle(MPMMTheme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}

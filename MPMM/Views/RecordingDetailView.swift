@@ -25,11 +25,15 @@ struct RecordingDetailView: View {
     @State private var renameBuffer = ""
     @State private var needsAPIKey = false
     @State private var showSettings = false
+    @State private var summaryFormat: SummaryFormat
+    @State private var remakeFormat: SummaryFormat?
+    @Environment(\.openURL) private var openURL
 
     init(recording: Recording, onDelete: @escaping () -> Void) {
         _recording = ObservedObject(wrappedValue: recording)
         self.onDelete = onDelete
         let id = recording.id
+        _summaryFormat = State(initialValue: SummaryFormatStore().format(for: id))
         _transcriptions = FetchRequest(
             sortDescriptors: [],
             predicate: id != nil
@@ -111,6 +115,21 @@ struct RecordingDetailView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
+        // FR-05：別の形式で作り直す
+        .alert("「\(remakeFormat?.name ?? "")」で作り直しますか？", isPresented: isPresent($remakeFormat), presenting: remakeFormat) { format in
+            Button("作り直す") { summarize(as: format) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { _ in
+            Text("今の要約は置き換わります。文字起こしの文章をGoogleのサーバーに送信し、料金がかかります。")
+        }
+        .alert("作り直せませんでした", isPresented: isPresent($viewModel.remakeError), presenting: viewModel.remakeError) { error in
+            if ErrorAdvice(detail: error.message).needsBalance {
+                Button("AI Studioで残高を確認") { openURL(ErrorAdvice.balanceURL) }
+            }
+            Button("OK", role: .cancel) {}
+        } message: { error in
+            Text(ErrorAdvice(detail: error.message).message + "\n今の要約は残っています。")
+        }
         // 方式選択シートが閉じ終わる前はアラートを表示できないため、onDismissまで待つ。
         .sheet(isPresented: $viewModel.showMethodSheet, onDismiss: {
             if needsAPIKey {
@@ -120,8 +139,13 @@ struct RecordingDetailView: View {
         }) {
             TranscriptionMethodSheetView(
                 durationSeconds: recording.duration,
-                dismissLabel: "キャンセル"
-            ) { method in
+                dismissLabel: "キャンセル",
+                initialFormat: summaryFormat
+            ) { method, format in
+                if let format, let id = recording.id {
+                    SummaryFormatStore().choose(format, for: id)
+                    summaryFormat = format
+                }
                 if method == .cloud, !CloudTranscriptionService.hasAPIKey {
                     needsAPIKey = true
                 } else if let id = recording.id {
@@ -129,6 +153,10 @@ struct RecordingDetailView: View {
                 }
             }
         }
+    }
+
+    private func isPresent<T>(_ value: Binding<T?>) -> Binding<Bool> {
+        Binding { value.wrappedValue != nil } set: { if !$0 { value.wrappedValue = nil } }
     }
 
     // 要約があるとき、または要約で失敗したときは、要約から見せる。
@@ -159,6 +187,13 @@ struct RecordingDetailView: View {
                 }
                 if transcription?.text?.isEmpty == false {
                     Button("文字起こしを編集", systemImage: "pencil") { isEditingTranscription = true }
+                }
+                if summary?.text?.isEmpty == false, transcription?.text?.isEmpty == false, !isWorking {
+                    Menu("別の形式で作り直す", systemImage: "arrow.triangle.2.circlepath") {
+                        ForEach(SummaryFormat.allCases) { format in
+                            Button(format.name) { remakeFormat = format }
+                        }
+                    }
                 }
                 Divider()
                 Button("録音を削除", systemImage: "trash", role: .destructive) { showDeleteAlert = true }
@@ -242,8 +277,17 @@ struct RecordingDetailView: View {
 
     // MARK: - 要約タブ（FR-05 / MarkdownUI）
 
-    private func summarize() {
+    private var isWorking: Bool {
+        viewModel.isSummarizing || viewModel.isTranscribing || [.summarizing, .transcribing].contains(recording.statusEnum)
+    }
+
+    private func summarize(as format: SummaryFormat? = nil) {
         guard let id = recording.id else { return }
+        if let format {
+            SummaryFormatStore().choose(format, for: id)
+            summaryFormat = format
+            selectedTab = 1
+        }
         Task { await viewModel.startSummarization(recordingId: id, context: viewContext) }
     }
 
@@ -268,7 +312,10 @@ struct RecordingDetailView: View {
         } else if transcription?.text != nil {
             StatePanel(symbol: "text.badge.star", title: "まだ要約していません",
                        message: "文字起こしの文章をGoogleのサーバーに送信して要約します。料金がかかります。") {
-                Button("要約を作る") { summarize() }.buttonStyle(.mpmmPrimary)
+                VStack(spacing: 20) {
+                    SummaryFormatPicker(selection: $summaryFormat)
+                    Button("要約を作る") { summarize(as: summaryFormat) }.buttonStyle(.mpmmPrimary)
+                }
             }
         } else if recording.statusEnum == .transcribing || viewModel.isTranscribing {
             workingPanel(.transcribing)
