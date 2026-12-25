@@ -11,6 +11,8 @@
 > - `MPMM_architecture.md`（技術スタック・ディレクトリ構成）
 > **次のステップ**：このドキュメントと architecture.md を Claude Code に渡して本実装を開始する
 >
+> ⚠️ **コード例の扱い**：コード例は書いた時点の抜粋。`MPMM/` のソースと食い違う場合は、ソースを正とする。
+>
 > ⚠️ **ビルド環境注記**：architecture.md には「Xcode 16+」と記載があるが、現在の開発環境は Xcode 15.2（macOS 13.7.8）。
 > **Deployment Target：iOS 17.0**（ユーザーの実機は iOS 26.5 のため、iOS 16 対応は不要）。iOS 17 以降の API（`AVAudioApplication`・`onChange` 2引数構文等）をそのまま使用すること。`#available(iOS 17, *)` の分岐は不要。
 
@@ -2218,34 +2220,40 @@ private func stopRecording() async {
 ### 4-5. SettingsView.swift（本実装版 差分）
 
 ```swift
-// 初期化（UserDefaults・Keychain から読み込み）
-.onAppear {
-    autoTranscribe = UserDefaults.standard.object(forKey: "autoTranscribe") as? Bool ?? true
-    autoSummarize = UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
-    whisperModel = UserDefaults.standard.string(forKey: "whisperModel") ?? "openai_whisper-small"
+// 初期化（UserDefaults・Keychain から読み込み）。autoTranscribe・autoSummarize の初期値は true
+.onAppear { loadSettings() }
+
+private func loadSettings() {
+    let ud = UserDefaults.standard
+    if let v = ud.object(forKey: "autoTranscribe") as? Bool { autoTranscribe = v }
+    if let v = ud.object(forKey: "autoSummarize") as? Bool { autoSummarize = v }
     apiKeyText = KeychainService.load(key: "GeminiAPIKey") ?? ""
 }
 
 // トグル変更時（即時保存）
-.onChange(of: autoTranscribe) { newValue in
+.onChange(of: autoTranscribe) { _, newValue in
     UserDefaults.standard.set(newValue, forKey: "autoTranscribe")
     if !newValue {
         autoSummarize = false
         UserDefaults.standard.set(false, forKey: "autoSummarize")
     }
 }
-.onChange(of: autoSummarize) { newValue in
+.onChange(of: autoSummarize) { _, newValue in
     UserDefaults.standard.set(newValue, forKey: "autoSummarize")
 }
-.onChange(of: whisperModel) { newValue in
-    UserDefaults.standard.set(newValue, forKey: "whisperModel")
-}
 
-// APIキー保存（FR-10）
+// APIキー保存（NF-02）。空のキーでは「保存」ボタンを押せない
 private func saveAPIKey() {
-    try? KeychainService.save(key: "GeminiAPIKey", value: apiKeyText)
-    isSaved = true
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { isSaved = false }
+    do {
+        try KeychainService.save(key: "GeminiAPIKey", value: apiKeyText)
+        saveError = false
+        isSaved = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            isSaved = false
+        }
+    } catch {
+        saveError = true
+    }
 }
 
 // Gemini API利用料金の概算表示（FR-10）

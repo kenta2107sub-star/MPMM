@@ -101,7 +101,7 @@
 │       ↓                                                  │
 │  [MPMMApp.onOpenURL]                                     │
 │       │                                                  │
-│  [SCR-01「+」ボタン]                                     │
+│  [SCR-01 録音ボタン]                                     │
 │       │                                                  │
 │       ↓                                                  │
 │  [AudioRecorderService]                                  │
