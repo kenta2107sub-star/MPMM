@@ -18,7 +18,7 @@ struct SettingsView: View {
             Form {
                 // MARK: 自動処理（FR-10）
                 Section {
-                    Toggle("自動文字起こし", isOn: $autoTranscribe)
+                    Toggle("録音後に文字起こしの方法を選ぶ", isOn: $autoTranscribe)
                         .tint(MPMMTheme.accent)
                         .onChange(of: autoTranscribe) { _, newValue in
                             UserDefaults.standard.set(newValue, forKey: "autoTranscribe")
@@ -28,7 +28,7 @@ struct SettingsView: View {
                             }
                         }
 
-                    Toggle("自動要約", isOn: $autoSummarize)
+                    Toggle("文字起こしの後に自動で要約する", isOn: $autoSummarize)
                         .tint(MPMMTheme.accent)
                         .disabled(!autoTranscribe)
                         .onChange(of: autoSummarize) { _, newValue in
@@ -38,10 +38,10 @@ struct SettingsView: View {
                     Text("自動処理")
                 } footer: {
                     if !autoTranscribe {
-                        Text("自動文字起こしが無効のため、自動要約も無効です。")
+                        Text("録音を止めても何も始まりません。文字起こしは、録音を開いて始めます。")
                             .foregroundStyle(MPMMTheme.accent)
                     } else {
-                        Text("ONの場合、録音停止後に自動で文字起こし・要約を実行します。要約では、文字起こしの文章をGoogleのサーバーに送信し、料金がかかります。")
+                        Text("録音を止めると、文字起こしの方法を選ぶ画面が出ます。要約では、文字起こしの文章をGoogleのサーバーに送信し、料金がかかります。")
                             .foregroundStyle(MPMMTheme.textSecondary)
                     }
                 }
@@ -80,7 +80,7 @@ struct SettingsView: View {
                             } else {
                                 Text("保存")
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(MPMMTheme.accent)
+                                    .foregroundStyle(apiKeyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? MPMMTheme.textTertiary : MPMMTheme.accent)
                             }
                             Spacer()
                         }
@@ -106,8 +106,8 @@ struct SettingsView: View {
                         Text("累計利用料金")
                         Spacer()
                         Text(usageTracker.formattedCostJPY)
-                            .font(.mpmmMono(15))
-                            .foregroundStyle(MPMMTheme.accent)
+                            .font(.system(.subheadline, design: .monospaced))
+                            .foregroundStyle(MPMMTheme.textPrimary)
                     }
                     Button(role: .destructive) {
                         showResetUsageAlert = true

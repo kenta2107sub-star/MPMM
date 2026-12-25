@@ -5,51 +5,67 @@ struct RecordingView: View {
     @Environment(\.managedObjectContext) private var viewContext
     @EnvironmentObject private var transcriptionService: TranscriptionService
 
-    @StateObject private var viewModel = RecordingViewModel()
+    @StateObject private var viewModel: RecordingViewModel
+
+    init(viewModel: RecordingViewModel? = nil) {
+        _viewModel = StateObject(wrappedValue: viewModel ?? RecordingViewModel())
+    }
+
     @State private var needsAPIKey = false
+    @State private var showDiscard = false
+    @State private var name = ""
+    @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 64
     @State private var showAPIKeyAlert = false
     @State private var showSettings = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Spacer()
+                Spacer(minLength: 24)
+                stateLabel.padding(.bottom, 28)
 
-                // 経過時間
                 Text(viewModel.formattedElapsed)
-                    .font(.mpmmMono(52, weight: .thin))
-                    .foregroundStyle(viewModel.isRecording ? MPMMTheme.textPrimary : MPMMTheme.textSecondary)
-                    .padding(.bottom, 40)
+                    .font(.system(size: clockSize, weight: .light, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(viewModel.isPaused ? MPMMTheme.textSecondary : MPMMTheme.textPrimary)
+                    .padding(.bottom, 36)
 
-                // 波形
                 waveform
-                    .padding(.bottom, 48)
+                Spacer(minLength: 24)
 
-                // 一時停止 / 再開 + 停止ボタン
-                HStack(spacing: 40) {
+                // 一覧の録音ボタンと同じ高さに置き、親指で届くようにする。
+                HStack(alignment: .top, spacing: 56) {
                     pauseResumeButton
                     stopButton
                 }
-
-                Spacer()
-
+                .padding(.bottom, 24)
             }
+            .padding(.horizontal, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(MPMMTheme.background.ignoresSafeArea())
-            .navigationTitle(viewModel.isPaused ? "一時停止中" : (viewModel.isRecording ? "録音中" : "完了"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     if viewModel.isRecording {
-                        Button("キャンセル") {
-                            Task {
-                                await viewModel.cancelRecording(context: viewContext)
-                                dismiss()
-                            }
-                        }
-                        .foregroundStyle(MPMMTheme.danger)
+                        // 赤は「停止して保存」だけに使う。破棄は必ず確かめる。
+                        Button("破棄") { showDiscard = true }
+                            .foregroundStyle(MPMMTheme.textSecondary)
                     }
                 }
+            }
+            // FR-01：確認の間も録音は続ける。
+            .confirmationDialog("この録音を破棄しますか？", isPresented: $showDiscard, titleVisibility: .visible) {
+                Button("保存して終了") { stop() }
+                Button("破棄する", role: .destructive) {
+                    Task {
+                        await viewModel.cancelRecording(context: viewContext)
+                        dismiss()
+                    }
+                }
+                Button("録音を続ける", role: .cancel) {}
+            } message: {
+                Text("ここまでの \(viewModel.formattedElapsed) の録音が消えます。元に戻せません。")
             }
             // FR-01：マイク権限エラーアラート
             .alert("マイクの使用を許可してください", isPresented: permissionDeniedBinding) {
@@ -96,6 +112,10 @@ struct RecordingView: View {
                     dismiss()
                 }
             }
+            // 確認中に着信などで録音が終わったら、確認を閉じて結果のアラートを出せるようにする。
+            .onChange(of: viewModel.isRecording) { _, isRecording in
+                if !isRecording { showDiscard = false }
+            }
             .onDisappear {
                 // 万が一録音中・一時停止中のまま閉じた場合は停止（方式選択シートは出さない）
                 if viewModel.isRecording || viewModel.isPaused {
@@ -108,11 +128,14 @@ struct RecordingView: View {
                 if shouldDismiss { dismiss() }
             }
             .sheet(isPresented: $viewModel.shouldShowMethodSheet, onDismiss: {
+                viewModel.namePendingRecording(name, context: viewContext)
                 if needsAPIKey { showAPIKeyAlert = true } else { dismiss() }
             }) {
                 TranscriptionMethodSheetView(
                     durationSeconds: viewModel.pendingDuration,
-                    dismissLabel: "あとで"
+                    dismissLabel: "あとで",
+                    name: $name,
+                    recentNames: RecordingViewModel.recentNames(context: viewContext)
                 ) { method in
                     if method == .cloud, !CloudTranscriptionService.hasAPIKey {
                         needsAPIKey = true
@@ -124,69 +147,90 @@ struct RecordingView: View {
         }
     }
 
-    // MARK: - 波形
+    // MARK: - いまの状態
+
+    @ViewBuilder
+    private var stateLabel: some View {
+        if viewModel.isPaused {
+            Label("一時停止中 — 録音されていません", systemImage: "pause.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(MPMMTheme.accent)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .overlay(Capsule().stroke(MPMMTheme.accent, lineWidth: 1.5))
+        } else {
+            HStack(spacing: 8) {
+                Circle().fill(viewModel.isRecording ? MPMMTheme.danger : MPMMTheme.textTertiary).frame(width: 10, height: 10)
+                Text(stateText)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MPMMTheme.textPrimary)
+            }
+            .padding(.vertical, 9)
+        }
+    }
+
+    private var stateText: String {
+        if viewModel.isRecording { return "録音中" }
+        if viewModel.shouldShowMethodSheet || viewModel.error != nil { return "録音を終了しました" }
+        return viewModel.elapsedSeconds > 0 ? "保存しています" : "準備しています"
+    }
+
+    // MARK: - 音量の履歴（FR-01）
 
     private var waveform: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<8, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(MPMMTheme.accent.opacity(viewModel.isRecording ? 1 : 0.3))
-                    .frame(width: 6, height: max(8, CGFloat(viewModel.waveformLevels[i]) * 60))
-                    .animation(.easeInOut(duration: 0.2), value: viewModel.waveformLevels[i])
+        HStack(spacing: 3) {
+            ForEach(Array(viewModel.waveformLevels.enumerated()), id: \.offset) { _, level in
+                Capsule()
+                    .fill(level > 0 ? MPMMTheme.accent : MPMMTheme.textTertiary)
+                    .frame(width: 3, height: max(3, CGFloat(level) * 88))
             }
         }
-        .frame(height: 64)
+        .frame(height: 88)
+        .opacity(viewModel.isPaused ? 0.35 : 1)
+        .accessibilityHidden(true)
     }
 
-    // MARK: - 一時停止 / 再開ボタン（FR-13）
+    // MARK: - 操作
 
-    private var pauseResumeButton: some View {
-        Button {
-            if viewModel.isPaused {
-                viewModel.resumeRecording()
-            } else {
-                viewModel.pauseRecording()
+    private func stop() {
+        Task {
+            let showingSheet = await viewModel.stopRecording(context: viewContext)
+            if !showingSheet && viewModel.error == nil {
+                dismiss()
             }
-        } label: {
-            ZStack {
-                Circle()
-                    .fill(MPMMTheme.surface)
-                    .overlay(Circle().stroke(MPMMTheme.border, lineWidth: 1))
-                    .frame(width: 72, height: 72)
-                Image(systemName: viewModel.isPaused ? "play.fill" : "pause.fill")
+        }
+    }
+
+    private var canControl: Bool { viewModel.isRecording || viewModel.isPaused }
+
+    private func control(_ name: String, symbol: String, fill: Color, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 10) {
+                Image(systemName: symbol)
                     .font(.title2)
-                    .foregroundStyle(MPMMTheme.accent)
+                    .foregroundStyle(tint)
+                    .frame(width: 76, height: 76)
+                    .background(fill, in: Circle())
+                Text(name).font(.footnote.weight(.medium)).foregroundStyle(MPMMTheme.textPrimary)
             }
         }
         .buttonStyle(.mpmmPress)
-        .disabled(!viewModel.isRecording && !viewModel.isPaused)
-        .opacity((viewModel.isRecording || viewModel.isPaused) ? 1 : 0.3)
+        .disabled(!canControl)
+        .opacity(canControl ? 1 : 0.3)
     }
 
-    // MARK: - 停止ボタン
+    // 一時停止中は、再開を塗りにして次の操作を示す（FR-13）
+    private var pauseResumeButton: some View {
+        control(viewModel.isPaused ? "再開" : "一時停止",
+                symbol: viewModel.isPaused ? "play.fill" : "pause.fill",
+                fill: viewModel.isPaused ? MPMMTheme.accent : MPMMTheme.surfaceElevated,
+                tint: viewModel.isPaused ? MPMMTheme.background : MPMMTheme.accent) {
+            if viewModel.isPaused { viewModel.resumeRecording() } else { viewModel.pauseRecording() }
+        }
+    }
 
     private var stopButton: some View {
-        Button {
-            Task {
-                let showingSheet = await viewModel.stopRecording(context: viewContext)
-                if !showingSheet && viewModel.error == nil {
-                    dismiss()
-                }
-            }
-        } label: {
-            ZStack {
-                Circle()
-                    .fill(MPMMTheme.danger)
-                    .frame(width: 72, height: 72)
-                    .shadow(color: MPMMTheme.danger.opacity(0.4), radius: 10, x: 0, y: 4)
-                Image(systemName: "stop.fill")
-                    .font(.title2)
-                    .foregroundStyle(.white)
-            }
-        }
-        .buttonStyle(.mpmmPress)
-        .disabled(!viewModel.isRecording && !viewModel.isPaused)
-        .opacity((viewModel.isRecording || viewModel.isPaused) ? 1 : 0.3)
+        control("停止して保存", symbol: "stop.fill", fill: MPMMTheme.danger, tint: .white) { stop() }
     }
 
     // MARK: - エラー Binding

@@ -1318,6 +1318,27 @@ final class RecordingInterruptionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: service.stub.url.path))
     }
 
+    func testNameAfterStop_isSavedOnlyWhenGiven() async throws {
+        // FR-14：止めた直後の名前。空のままなら、録音の題名を変えない。
+        let key = "autoTranscribe", previous = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.set(true, forKey: key)
+        defer { UserDefaults.standard.set(previous, forKey: key) }
+        let context = persistence.viewContext
+        let service = try makeService(readableSeconds: 1)
+        let viewModel = try await start(service)
+        let recording = try XCTUnwrap(context.fetch(NSFetchRequest<Recording>(entityName: "Recording")).first)
+        recording.title = "2026/12/25 10:15"
+
+        let showsSheet = await viewModel.stopRecording(context: context)
+        XCTAssertTrue(showsSheet)
+        viewModel.namePendingRecording("  \n", context: context)
+        XCTAssertEqual(recording.title, "2026/12/25 10:15")
+
+        viewModel.namePendingRecording(" 営業定例 ", context: context)
+        XCTAssertEqual(recording.title, "営業定例")
+        XCTAssertFalse(context.hasChanges)
+    }
+
     func testUnrelatedNotifications_keepRecording() async throws {
         let service = try makeService(readableSeconds: 1)
         post(.began)
@@ -1417,17 +1438,22 @@ final class ServiceLogicTests: XCTestCase {
     @MainActor
     func testMethodSheet_showsWhatAutoSummarySends() {
         // FR-16：自動要約がオンなら、オンデバイスでも文章が送られ、要約の料金がかかる。
-        let on = TranscriptionMethodSheetView.onDeviceCard(autoSummarize: true)
-        XCTAssertEqual(on.title, "オンデバイス")
-        XCTAssertEqual(on.cost, "費用：文字起こし0円＋要約の料金")
-        XCTAssertEqual(on.notes, ["自動要約がオンのため、文字起こしの文章がGoogleのサーバーに送信されます"])
-        XCTAssertEqual(TranscriptionMethodSheetView.cloudCost("約12円（概算）", autoSummarize: true), "費用：約12円（概算）＋要約の料金")
+        let on = TranscriptionMethodCard.onDevice(time: "約5分", autoSummarize: true)
+        XCTAssertEqual(on.cost, "0円＋要約")
+        XCTAssertEqual(on.notes.map(\.text), [
+            "音声はiPhoneの外に出ません。終わるまでアプリを開いたままにしてください",
+            "自動要約がオンのため、文字起こしの文章はGoogleのサーバーに送信され、料金がかかります"
+        ])
+        let cloudOn = TranscriptionMethodCard.cloud(cost: "約12円", autoSummarize: true)
+        XCTAssertEqual(cloudOn.cost, "約12円＋要約")
+        XCTAssertEqual(cloudOn.notes.first?.text, "録音の音声データと、要約のための文章がGoogleのサーバーに送信されます")
 
-        let off = TranscriptionMethodSheetView.onDeviceCard(autoSummarize: false)
-        XCTAssertEqual(off.title, "オンデバイス（無料）")
-        XCTAssertEqual(off.cost, "費用：0円")
-        XCTAssertEqual(off.notes, [])
-        XCTAssertEqual(TranscriptionMethodSheetView.cloudCost("約12円（概算）", autoSummarize: false), "費用：約12円（概算）")
+        let off = TranscriptionMethodCard.onDevice(time: "未計測", autoSummarize: false)
+        XCTAssertEqual(off.cost, "0円")
+        XCTAssertEqual(off.notes.map(\.text), ["音声はiPhoneの外に出ません。終わるまでアプリを開いたままにしてください"])
+        let cloudOff = TranscriptionMethodCard.cloud(cost: "約12円", autoSummarize: false)
+        XCTAssertEqual(cloudOff.cost, "約12円")
+        XCTAssertEqual(cloudOff.notes.first?.text, "録音の音声データがGoogleのサーバーに送信されます")
     }
 
     func testMimeType_followsAudioContent() {

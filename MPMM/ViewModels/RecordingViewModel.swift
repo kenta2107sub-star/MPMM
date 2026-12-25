@@ -9,7 +9,9 @@ class RecordingViewModel: ObservableObject {
     @Published var elapsedSeconds: Int = 0
     @Published var isRecording: Bool = false
     @Published var isPaused: Bool = false
-    @Published var waveformLevels: [Float] = Array(repeating: 0.05, count: 8)
+    // FR-01：直近の音量。右端が最新で、左へ流れる。
+    static let levelCount = 48
+    @Published var waveformLevels: [Float] = Array(repeating: 0, count: levelCount)
     @Published var error: RecordingViewError? = nil
     @Published var shouldShowMethodSheet: Bool = false
     // FR-19：Live Activityの停止ボタンなど、SCR-03の停止ボタンを経由しない外部要因で録音が終了した際に
@@ -205,6 +207,28 @@ class RecordingViewModel: ObservableObject {
 
     func currentRecordingId() -> UUID? { currentRecording?.id }
 
+    // MARK: - 停止直後の名前（FR-14）
+    func namePendingRecording(_ name: String, context: NSManagedObjectContext) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let currentRecording, currentRecording.id == pendingRecordingId else { return }
+        currentRecording.title = trimmed
+        try? context.save()
+    }
+
+    /// 最近付けた名前。定例や1on1を1回押すだけで付けられるようにする。
+    static func recentNames(context: NSManagedObjectContext, limit: Int = 3) -> [String] {
+        let request = NSFetchRequest<Recording>(entityName: "Recording")
+        request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
+        request.fetchLimit = 40
+        var names: [String] = []
+        for recording in (try? context.fetch(request)) ?? [] where !recording.isUntitled {
+            guard let title = recording.title, !names.contains(title) else { continue }
+            names.append(title)
+            if names.count == limit { break }
+        }
+        return names
+    }
+
     var formattedElapsed: String {
         let h = elapsedSeconds / 3600
         let m = (elapsedSeconds % 3600) / 60
@@ -215,23 +239,24 @@ class RecordingViewModel: ObservableObject {
     // MARK: - タイマー
     private func startTimers() {
         startElapsedTimer()
-        waveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+        waveTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
-            Task { @MainActor in
-                // FR-13：一時停止中は波形をフラットのまま保つ。
-                guard self.isRecording, !self.isPaused else { return }
-                let level = self.recorderService.currentAveragePower()
-                self.waveformLevels = (0..<8).map { _ in
-                    max(0.05, level + Float.random(in: -0.1...0.1))
-                }
-            }
+            Task { @MainActor in self.appendLevel() }
         }
     }
+
+    func appendLevel() {
+        // FR-13：一時停止中は波形を止める。
+        guard isRecording, !isPaused else { return }
+        waveformLevels = waveformLevels.dropFirst() + [Self.waveLevel(recorderService.currentAveragePower())]
+    }
+
+    // 静かな部屋の雑音（-45dB以下）は0にし、声が入っているかを見分けられるようにする。
+    static func waveLevel(_ level: Float) -> Float { max(0, (level - 0.25) / 0.75) }
 
     private func stopTimers() {
         elapsedTimer?.invalidate(); elapsedTimer = nil
         waveTimer?.invalidate(); waveTimer = nil
-        waveformLevels = Array(repeating: 0.05, count: 8)
     }
 
     // recordingEffectiveStartDateからの経過時間を計算する。1秒ごとの加算ではなく毎回Dateから再計算することで、
@@ -258,7 +283,6 @@ class RecordingViewModel: ObservableObject {
             elapsedSeconds = Int(pausedElapsedSeconds)
             elapsedTimer?.invalidate()
             elapsedTimer = nil
-            waveformLevels = Array(repeating: 0.05, count: 8)
         } else {
             recordingEffectiveStartDate = Date().addingTimeInterval(-pausedElapsedSeconds)
             startElapsedTimer()

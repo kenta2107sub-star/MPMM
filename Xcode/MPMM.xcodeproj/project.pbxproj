@@ -67,6 +67,10 @@
 		E3FBFD02302F0475004F4DFB /* RecordingSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FBFD01302F0475004F4DFB /* RecordingSyncService.swift */; };
 		FE63E4D2C29ED5E722465126 /* UsageTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */; };
 		123C76C7B7794D0FBBD42864 /* KeychainServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94721694FD014B3CAF10E023 /* KeychainServiceTests.swift */; };
+		A1C0F1A2B3C4D5E6F7081922 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081921 /* Components.swift */; };
+		A1C0F1A2B3C4D5E6F7081932 /* DisplayText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081931 /* DisplayText.swift */; };
+		A1C0F1A2B3C4D5E6F7081942 /* TranscriptEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081941 /* TranscriptEditorView.swift */; };
+		A1C0F1A2B3C4D5E6F7081912 /* ScreenLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081911 /* ScreenLogicTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -127,6 +131,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1C0F1A2B3C4D5E6F7081911 /* ScreenLogicTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ScreenLogicTests.swift; sourceTree = "<group>"; };
+		A1C0F1A2B3C4D5E6F7081941 /* TranscriptEditorView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TranscriptEditorView.swift; sourceTree = "<group>"; };
+		A1C0F1A2B3C4D5E6F7081931 /* DisplayText.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DisplayText.swift; sourceTree = "<group>"; };
+		A1C0F1A2B3C4D5E6F7081921 /* Components.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		175E54A52ED5DA324698C5BC /* AutoSummarizeService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AutoSummarizeService.swift; sourceTree = "<group>"; };
 		186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UsageTrackerTests.swift; sourceTree = "<group>"; };
 		94721694FD014B3CAF10E023 /* KeychainServiceTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeychainServiceTests.swift; sourceTree = "<group>"; };
@@ -239,6 +247,7 @@
 			isa = PBXGroup;
 			children = (
 				19FCF6E8B05B0EA2C4BB4302 /* RecordingStatusTests.swift */,
+				A1C0F1A2B3C4D5E6F7081911 /* ScreenLogicTests.swift */,
 				186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */,
 				94721694FD014B3CAF10E023 /* KeychainServiceTests.swift */,
 				2EE292BB94B7549EFA740EA1 /* RecordingRecoveryServiceTests.swift */,
@@ -252,6 +261,7 @@
 			children = (
 				C7C9212C93CE3C4CC5151713 /* Theme.swift */,
 				3EAA02CDC2153DA75334D5CE /* MarkdownTheme.swift */,
+				A1C0F1A2B3C4D5E6F7081921 /* Components.swift */,
 			);
 			name = Theme;
 			path = ../../MPMM/Theme;
@@ -272,6 +282,7 @@
 			children = (
 				E3215A2C2FEECE3700016E7A /* RecordingStatus.swift */,
 				E3215A2D2FEECE3700016E7A /* Recording+Extensions.swift */,
+				A1C0F1A2B3C4D5E6F7081931 /* DisplayText.swift */,
 			);
 			name = Models;
 			path = ../../MPMM/Models;
@@ -400,6 +411,7 @@
 				E35C56092FEE8A07006486F7 /* RecordingView.swift */,
 				E35C560A2FEE8A07006486F7 /* RecordingDetailView.swift */,
 				2B9BFD5124CD4E2F7C84CFA5 /* TranscriptionMethodSheetView.swift */,
+				A1C0F1A2B3C4D5E6F7081941 /* TranscriptEditorView.swift */,
 			);
 			name = Views;
 			path = ../../MPMM/Views;
@@ -629,9 +641,10 @@
 			};
 			buildConfigurationList = E35C55EB2FEE8930006486F7 /* Build configuration list for PBXProject "MPMM" */;
 			compatibilityVersion = "Xcode 14.0";
-			developmentRegion = en;
+			developmentRegion = ja;
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				ja,
 				en,
 				Base,
 			);
@@ -710,6 +723,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				752B9701786EB4EDA4AF2546 /* RecordingStatusTests.swift in Sources */,
+				A1C0F1A2B3C4D5E6F7081912 /* ScreenLogicTests.swift in Sources */,
 				FE63E4D2C29ED5E722465126 /* UsageTrackerTests.swift in Sources */,
 				123C76C7B7794D0FBBD42864 /* KeychainServiceTests.swift in Sources */,
 				C78F2A98FB64968975AC3640 /* RecordingRecoveryServiceTests.swift in Sources */,
@@ -723,7 +737,9 @@
 				E38752022FEFB71900873EE1 /* Notifications.swift in Sources */,
 				93E444B9835D7BC6384ECD4F /* Theme.swift in Sources */,
 				AE37E1A9A8D69B02EFD0A9BD /* MarkdownTheme.swift in Sources */,
+				A1C0F1A2B3C4D5E6F7081922 /* Components.swift in Sources */,
 				E3215A3A2FEECE3700016E7A /* Recording+Extensions.swift in Sources */,
+				A1C0F1A2B3C4D5E6F7081932 /* DisplayText.swift in Sources */,
 				E35C560E2FEE8A07006486F7 /* MPMMApp.swift in Sources */,
 				E3215A3F2FEECE3700016E7A /* AudioPlayerService.swift in Sources */,
 				E3215A412FEECE3700016E7A /* TranscriptionService.swift in Sources */,
@@ -750,6 +766,7 @@
 				E3B14C04303C69F600BAB3F7 /* PendingImportService.swift in Sources */,
 				74F50B7B6B6579765ADB9AA7 /* TranscriptionEstimator.swift in Sources */,
 				57F0EF3FFBF1C6FCC669FDD9 /* TranscriptionMethodSheetView.swift in Sources */,
+				A1C0F1A2B3C4D5E6F7081942 /* TranscriptEditorView.swift in Sources */,
 				E35C560F2FEE8A07006486F7 /* ContentView.swift in Sources */,
 				E3215A392FEECE3700016E7A /* RecordingStatus.swift in Sources */,
 			);

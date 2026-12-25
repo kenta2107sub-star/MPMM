@@ -57,10 +57,6 @@ extension Font {
     static func mpmmDisplay(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
         .system(size: size, weight: weight, design: .serif)
     }
-
-    static func mpmmMono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
-    }
 }
 
 // MARK: - Color(hex:)

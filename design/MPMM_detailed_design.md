@@ -1505,7 +1505,9 @@ class RecordingViewModel: ObservableObject {
     @Published var elapsedSeconds: Int = 0
     @Published var isRecording: Bool = false
     @Published var isPaused: Bool = false
-    @Published var waveformLevels: [Float] = Array(repeating: 0.1, count: 8)
+    // 直近の音量。右端が最新で、左へ流れる（FR-01）
+    static let levelCount = 48
+    @Published var waveformLevels: [Float] = Array(repeating: 0, count: levelCount)
     @Published var error: RecordingViewError? = nil
 
     private let recorderService = AudioRecorderService()
@@ -1582,7 +1584,7 @@ class RecordingViewModel: ObservableObject {
         isPaused = true
         elapsedTimer?.invalidate()
         elapsedTimer = nil
-        waveformLevels = Array(repeating: 0.05, count: 8)
+        // 波形はそのまま止める
     }
 
     // MARK: - 録音再開（FR-13）
@@ -1601,19 +1603,28 @@ class RecordingViewModel: ObservableObject {
         elapsedTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             self?.elapsedSeconds += 1
         }
-        waveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let level = self.recorderService.currentAveragePower()
-            self.waveformLevels = (0..<8).map { _ in
-                max(0.05, level + Float.random(in: -0.1...0.1))
-            }
+        waveTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            self?.appendLevel()
         }
     }
+
+    func appendLevel() {
+        guard isRecording, !isPaused else { return }
+        waveformLevels = waveformLevels.dropFirst() + [Self.waveLevel(recorderService.currentAveragePower())]
+    }
+
+    // 静かな部屋の雑音（-45dB以下）は0にし、声が入っているかを見分けられるようにする
+    static func waveLevel(_ level: Float) -> Float { max(0, (level - 0.25) / 0.75) }
+
+    // MARK: - 停止直後の名前（FR-14）
+    // 空なら変えない。いま録音したものだけを変える
+    func namePendingRecording(_ name: String, context: NSManagedObjectContext)
+    // 最近付けた名前。重なりと、名前を付けていない録音を除く
+    static func recentNames(context: NSManagedObjectContext, limit: Int = 3) -> [String]
 
     private func stopTimers() {
         elapsedTimer?.invalidate(); elapsedTimer = nil
         waveTimer?.invalidate(); waveTimer = nil
-        waveformLevels = Array(repeating: 0.05, count: 8)
     }
 }
 
@@ -1645,17 +1656,14 @@ import Combine
 
 @MainActor
 class RecordingDetailViewModel: ObservableObject {
-    @Published var isPlaying: Bool = false
-    @Published var playbackPosition: Double = 0
+    // 再生位置が動くたびに文章まで作り直さないよう、再生の状態は別に持つ
+    let playback = PlaybackViewModel()
     @Published var isTranscribing: Bool = false
     @Published var isSummarizing: Bool = false
     @Published var transcriptionError: TranscriptionDetailError? = nil
     @Published var summaryError: SummaryDetailError? = nil
-    @Published var playerLoadError: Bool = false
     @Published var showMethodSheet: Bool = false
 
-    let playerService = AudioPlayerService()
-    private var cancellables = Set<AnyCancellable>()
     private let transcribeOnDevice: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
     private let autoSummarize: @MainActor (NSManagedObjectContext) async -> Void
 
@@ -1669,59 +1677,6 @@ class RecordingDetailViewModel: ObservableObject {
     ) {
         self.transcribeOnDevice = transcribeOnDevice
         self.autoSummarize = autoSummarize
-        playerService.$currentTime
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] time in
-                guard let self else { return }
-                let dur = self.playerService.duration
-                if !self.isPlaying { return }
-                self.playbackPosition = dur > 0 ? time / dur : 0
-            }
-            .store(in: &cancellables)
-
-        playerService.$isPlaying
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] playing in
-                self?.isPlaying = playing
-            }
-            .store(in: &cancellables)
-    }
-
-    // MARK: - 再生（FR-06）
-    func loadAudio(filePath: String) {
-        do {
-            try playerService.load(filePath: filePath)
-        } catch {
-            playerLoadError = true
-        }
-    }
-
-    func togglePlayback() {
-        if playerService.isPlaying {
-            playerService.pause()
-        } else {
-            playerService.play()
-        }
-    }
-
-    func stopPlayback() {
-        playerService.stop()
-        playbackPosition = 0
-    }
-
-    func seek(to position: Double) {
-        playerService.seek(to: position)
-        playbackPosition = position
-    }
-
-    var formattedCurrentTime: String { formatTime(playerService.currentTime) }
-    var formattedDuration: String { formatTime(playerService.duration) }
-
-    private func formatTime(_ seconds: Double) -> String {
-        let total = Int(seconds)
-        let m = total / 60
-        let s = total % 60
-        return String(format: "%02d:%02d", m, s)
     }
 
     // MARK: - 文字起こし方式選択（FR-16）
@@ -1845,6 +1800,30 @@ enum SummaryDetailError: Equatable {
 
 ---
 
+#### 再生の状態（FR-06）
+
+`PlaybackViewModel`（同じファイル）が `AudioPlayerService` を持ち、再生中かどうかと再生位置を公開する。`PlaybackBar` と `TranscriptEditorView` だけが監視する。
+
+```swift
+@MainActor
+final class PlaybackViewModel: ObservableObject {
+    @Published private(set) var isPlaying = false
+    @Published private(set) var position: Double = 0   // 0〜1
+    @Published private(set) var loadError = false
+
+    func load(filePath: String)
+    func toggle()
+    func stop()
+    func seek(to position: Double)
+    func skip(_ seconds: Double) { seek(to: Self.position(after: seconds, from: service.currentTime, duration: service.duration)) }
+
+    // 先頭より前、末尾より後ろには出ない
+    nonisolated static func position(after seconds: Double, from current: Double, duration: Double) -> Double {
+        duration > 0 ? min(max((current + seconds) / duration, 0), 1) : 0
+    }
+}
+```
+
 ### 3-3. TranscriptionEstimator.swift（NF-08・FR-16の推定表示用）
 
 `Services/TranscriptionEstimator.swift` に定義する。オンデバイス処理時間の実測記録と、FR-16シートに表示する推定時間・推定費用の算出を担う。
@@ -1871,7 +1850,7 @@ enum TranscriptionEstimator {
         saveSamples(samples)
     }
 
-    // MARK: - オンデバイス推定時間（秒）。記録がない場合は nil（「初回のため未計測」表示に使う）
+    // MARK: - オンデバイス推定時間（秒）。記録がない場合は nil（「未計測」表示に使う）
     static func estimateOnDeviceSeconds(forDurationSeconds duration: Double) -> Double? {
         let samples = loadSamples()
         guard !samples.isEmpty else { return nil }
@@ -1933,6 +1912,18 @@ enum TranscriptionMethod {
 }
 ```
 
+カードの文言は、画面とテストで同じものを使うため `TranscriptionMethodCard`（`TranscriptionMethodSheetView.swift`）にまとめる。
+
+```swift
+struct TranscriptionMethodCard {
+    let title: String, time: String, cost: String, notes: [Note], button: String
+    static func onDevice(time: String, autoSummarize: Bool) -> Self
+    static func cloud(cost: String, autoSummarize: Bool) -> Self
+}
+```
+
+録音停止直後は、`name: Binding<String>` と `recentNames` を渡して名前の欄を出す（FR-14）。保存はシートの `onDismiss` で1回だけ行う。
+
 `isFirstCloudUse` の判定は `UserDefaults.standard.bool(forKey: "hasUsedCloudTranscription")` で行い、クラウド方式の初回実行完了時に `true` をセットする。
 
 ---
@@ -1944,7 +1935,7 @@ enum TranscriptionMethod {
 | ファイル | 変更内容 |
 |---|---|
 | `MPMMApp.swift` | `TranscriptionService.shared.initialize()` を `.task {}` で呼び出す。`@Environment(\.managedObjectContext)` を ContentView に渡す |
-| `RecordingListView.swift` | `@State var recordings = MockData.recordings` → `@FetchRequest` に変更。`MockRecording` → `Recording` |
+| `RecordingListView.swift` | `@State var recordings = MockData.recordings` → `@FetchRequest` に変更。`MockRecording` → `Recording`。日付の見出しと名前の検索（FR-03） |
 | `RecordingDetailView.swift` | `RecordingDetailViewModel` を `@StateObject` で保持。要約表示に `import MarkdownUI` + `Markdown(text)` を使用（SPM: swift-markdown-ui）。Core Data から Transcription・Summary を `.fetch()` で取得 |
 | `RecordingView.swift` | `RecordingViewModel` を `@StateObject` で保持。`onSave` クロージャを削除し、ViewModel 経由で Core Data 保存。FR-01 エラー① のアラートで「設定を開く」ボタン → `UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)` を呼び出す |
 | `SettingsView.swift` | `UserDefaults` 読み書きを実際の API に変更。`KeychainService.save/load` でAPIキーを保存 |
@@ -2114,36 +2105,39 @@ import MarkdownUI   // swift-markdown-ui パッケージ（SPM で追加する�
 // 本実装（差し替え）
 Markdown(text)   // Markdown レンダリング（見出し・箇条書き・テーブルに対応）
 
-// ③ FR-06 エラー① 再生ファイル未存在アラート（RecordingDetailViewModel.playerLoadError を使用）
-.alert("音声ファイルが見つかりません",
-       isPresented: $viewModel.playerLoadError) {
-    Button("OK") {}
-} message: {
-    Text("ファイルが削除されているか、破損している可能性があります。")
+// ③ 再生コントロール（FR-06）。読み込めないときの文は PlaybackBar の中に出す
+PlaybackBar(player: viewModel.playback)
+
+// ④ コピー・共有・編集は、画面の下に固定する（FR-09）
+.safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+
+// ⑤ 編集は別の画面で行う（FR-08）
+.sheet(isPresented: $isEditingTranscription) {
+    TranscriptEditorView(text: transcription?.text ?? "", player: viewModel.playback, onSave: saveTranscription)
 }
 ```
 
-#### ④ ViewModelを経由しない失敗のフォールバック表示（コードレビュー🔴3・🟡1対応）
+#### ⑥ ViewModelを経由しない失敗のフォールバック表示（コードレビュー🔴3・🟡1対応）
 
 FR-17（クラウド文字起こし）はbackground URLSessionのデリゲート内で完了し、FR-18（起動時遅延要約）はアプリ起動処理から直接サービスを呼ぶ。どちらも `RecordingDetailViewModel` を経由しないため、失敗しても `viewModel.transcriptionError` / `viewModel.summaryError` には何も入らない。Core Data上の `status` だけが `"error"` になる。
 
-このままでは「文字起こしが未実行です」という誤った表示になってしまうため、両タブに `status == .error` を見るフォールバック分岐を置く。表示文言には `Recording.lastErrorDetail`（サービス側が保存した詳細。1-1節参照）を使い、未設定の場合のみ汎用文言にフォールバックする。
+このままでは「まだ文字起こししていません」という誤った表示になってしまうため、両タブに `status == .error` を見るフォールバック分岐を置く。表示文言には `Recording.lastErrorDetail`（サービス側が保存した詳細。1-1節参照）を使い、未設定の場合のみ汎用文言にフォールバックする。
 
 - **文字起こしタブ**：`status == .error` かつ文字起こしテキストが空のとき
-  → `recording.lastErrorDetail ?? "文字起こしに失敗しました。もう一度試してください。"`
+  → 「文字起こしできませんでした」と、`recording.lastErrorDetail` をもとにした案内（`ErrorAdvice`。FR-07「エラーの案内」）
   → タップで方式選択シート（FR-16）を再表示する
 
 - **要約タブ**：`status == .error` かつ文字起こしテキストが存在し、要約が空のとき
   （文字起こしは成功しているので要約側の失敗と判断できる）
-  → `recording.lastErrorDetail ?? "要約に失敗しました。もう一度試してください。"`
+  → 「要約できませんでした」と、同じ形の案内
   → タップで要約を再実行する
 
 ```swift
 // 文字起こしタブ側（要約タブも同じ形）
 } else if recording.statusEnum == .error, transcription?.text?.isEmpty != false {
     // FR-15 エラー①：音声を読めない録音（0秒）は、再試行しても成功しない
-    errorBanner(message: recording.lastErrorDetail ?? "文字起こしに失敗しました。もう一度試してください。",
-                retryAction: recording.duration > 0 ? { viewModel.presentMethodSheet() } : nil)
+    errorPanel(title: "文字起こしできませんでした", detail: recording.lastErrorDetail ?? "もう一度試してください。",
+               retry: recording.duration > 0 ? { viewModel.presentMethodSheet() } : nil)
 }
 ```
 
@@ -2171,6 +2165,14 @@ private var recordings: FetchedResults<Recording>
         .environment(\.managedObjectContext, viewContext)
         .environmentObject(transcriptionService)
 }
+
+// 日付の見出しと名前の検索（FR-03）
+// 並びは作成日時の新しい順なので、同じ見出しは必ず続いている
+let shown = recordings.filter { $0.matchesName(searchText) }
+let title = RecordingDates.section(for: recording.createdAt ?? now, now: now)
+
+// 録音ボタンは行に重ねず、下に場所を取る。検索中は出さない
+.safeAreaInset(edge: .bottom, spacing: 0) { if !isSearching { recordButton } }
 
 // 削除処理（FR-12）
 private func delete(_ recording: Recording) {
@@ -2208,6 +2210,13 @@ private func delete(_ recording: Recording) {
     Button("キャンセル", role: .cancel) {}
 } message: {
     Text("設定 > MPMM > マイク から許可できます")
+}
+
+// FR-01：破棄は必ず確かめる。確認の間も録音は続ける
+.confirmationDialog("この録音を破棄しますか？", isPresented: $showDiscard, titleVisibility: .visible) {
+    Button("保存して終了") { stop() }
+    Button("破棄する", role: .destructive) { … }
+    Button("録音を続ける", role: .cancel) {}
 }
 
 // stopRecording 後の処理
@@ -2456,18 +2465,18 @@ struct MPMMWidgetEntryView: View {
         case .systemSmall:
             // ホーム画面 Small
             Link(destination: URL(string: "mpmm://startRecording")!) {
-                ZStack {
-                    Color.indigo
-                    VStack(spacing: 8) {
-                        Image(systemName: "mic.circle.fill")
-                            .font(.system(size: 44))
-                            .foregroundStyle(.white)
-                        Text("タップして録音")
-                            .font(.caption)
-                            .foregroundStyle(.white)
+                // 色はアプリの MPMMTheme と同じ値（ウィジェットのターゲットには Theme.swift を含めない）
+                VStack(spacing: 12) {
+                    // SCR-01 の録音ボタンと同じ見た目
+                    ZStack {
+                        Circle().stroke(recordRed.opacity(0.35), lineWidth: 3).frame(width: 80, height: 80)
+                        Circle().fill(recordRed).frame(width: 68, height: 68)
+                        Image(systemName: "mic.fill").font(.system(size: 26)).foregroundStyle(.white)
                     }
+                    Text("録音を開始").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                 }
             }
+            .containerBackground(appBlack, for: .widget)
 
         case .accessoryCircular:
             // ロック画面 Circular

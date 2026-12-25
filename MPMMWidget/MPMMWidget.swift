@@ -36,20 +36,27 @@ struct MPMMWidgetEntryView: View {
     let entry: MPMMEntry
     @Environment(\.widgetFamily) var family
 
+    // アプリのMPMMTheme.danger・backgroundと同じ色。Theme.swiftはウィジェットのターゲットに含まれない。
+    private static let recordRed = Color(red: 1, green: 0x44 / 255, blue: 0x33 / 255)
+    private static let appBlack = Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0B / 255)
+
     var body: some View {
         switch family {
         case .systemSmall:
             Link(destination: URL(string: "mpmm://startRecording")!) {
-                VStack(spacing: 8) {
-                    Image(systemName: "mic.circle.fill")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.white)
-                    Text("タップして録音")
-                        .font(.caption)
+                VStack(spacing: 12) {
+                    // SCR-01の録音ボタンと同じ見た目にする。
+                    ZStack {
+                        Circle().stroke(Self.recordRed.opacity(0.35), lineWidth: 3).frame(width: 80, height: 80)
+                        Circle().fill(Self.recordRed).frame(width: 68, height: 68)
+                        Image(systemName: "mic.fill").font(.system(size: 26)).foregroundStyle(.white)
+                    }
+                    Text("録音を開始")
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                 }
             }
-            .containerBackground(.indigo, for: .widget)
+            .containerBackground(Self.appBlack, for: .widget)
 
         case .accessoryCircular:
             ZStack {

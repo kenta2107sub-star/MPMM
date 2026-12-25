@@ -263,8 +263,9 @@ MPMM/                                  # メインアプリターゲットのソ
 │   │   └── ContentView.swift          # ルートView（NavigationStackラッパー → SCR-01）
 │   │
 │   ├── Views/
-│   │   ├── RecordingListView.swift    # SCR-01: 録音一覧（@FetchRequest使用）
-│   │   ├── RecordingDetailView.swift  # SCR-02: 録音詳細（再生コントロール・タブ・タイトル編集）
+│   │   ├── RecordingListView.swift    # SCR-01: 録音一覧（@FetchRequest使用・日付の見出し・名前の検索）
+│   │   ├── RecordingDetailView.swift  # SCR-02: 録音詳細（再生コントロール・タブ・コピーと共有・名前の変更）
+│   │   ├── TranscriptEditorView.swift # 文字起こしの編集（シート。FR-08）
 │   │   ├── RecordingView.swift        # SCR-03: 録音中画面（波形・経過時間）
 │   │   ├── TranscriptionMethodSheetView.swift # 文字起こし方式選択シート（オンデバイス/クラウド・推定時間と費用の表示。FR-16）
 │   │   └── SettingsView.swift         # SCR-04: 設定（APIキー入力・自動実行トグル・利用料金概算表示）
@@ -298,14 +299,17 @@ MPMM/                                  # メインアプリターゲットのソ
 │   │
 │   ├── Models/
 │   │   ├── RecordingStatus.swift      # status文字列のenum定義とStatusBadge用Computed Property
-│   │   └── Recording+Extensions.swift # Recordingエンティティの拡張（statusEnum・formattedDuration等）
+│   │   ├── Recording+Extensions.swift # Recordingエンティティの拡張（statusEnum・formattedDuration等）
+│   │   └── DisplayText.swift          # 画面に出す文章の組み立て（日付の見出し・表示名・段落・コピーの形・エラーの案内）
 │   │
 │   ├── Theme/
 │   │   ├── Theme.swift                # デザインシステム（配色・タイポグラフィ・共通UIコンポーネント）
+│   │   ├── Components.swift           # 共通のボタン・未処理やエラーの型・段階の表示
 │   │   └── MarkdownTheme.swift        # 要約タブのMarkdown表示テーマ
 │   │
 │   └── Tests/                         # MPMMTestsターゲットのユニットテスト
 │       ├── RecordingStatusTests.swift
+│       ├── ScreenLogicTests.swift     # 画面の文章と操作の判断
 │       ├── UsageTrackerTests.swift
 │       └── RecordingRecoveryServiceTests.swift
 │
@@ -337,13 +341,14 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 |---|---|
 | `App/MPMMApp.swift` | アプリエントリーポイント。`init()` でグローバル外観（`MPMMTheme.applyGlobalAppearance()`）と `RecordingSyncService.shared.activateSession()`（Apple Watchからのファイル転送を受け取るための`WCSession`有効化・FR-20・保留中）を呼び出し、`RecordingRecoveryService.recoverInterruptedRecordings(in:)` で録音中に終了した行を復旧する（FR-15）。`task { }` 内で①`CloudTranscriptionService.shared.reattachSession()`（backgroundセッション再接続・FR-17）→②`RecordingRecoveryService.recoverStuckStatuses(context:)`（中断復旧・FR-15）と `cancelOrphanedUploads(context:)`（削除された録音の送信の取り消し・FR-12）→③`CloudTranscriptionService.cleanupOrphanedPendingUploads()`（孤立した一時ファイルの掃除）→④`PendingImportService.importPendingFiles(context:)`（共有シート経由の取り込み・FR-21）と `RecordingFinalizer.finalizeAll`（残ったADTSをm4aへ直す・FR-15）→⑤`AutoSummarizeService.summarizePendingTranscriptions(context:)`（連鎖漏れ要約の実行・FR-18）→⑥WhisperKit初期化（`TranscriptionService.initialize()`）を順に非同期実行する。`onOpenURL` で `mpmm://startRecording` を受け取り `.mpmmStartRecording` 通知をpostする（Notifications.swift参照）。あわせて `@UIApplicationDelegateAdaptor` で `AppDelegate` を持ち、`application(_:handleEventsForBackgroundURLSession:)` でヘッドレス起動された場合も `reattachSession()` を確実に呼ぶ（`.task { }` の実行が保証されないため。FR-17） |
 | `App/ContentView.swift` | `NavigationStack` をラップして `RecordingListView` をルートに設定する。WhisperKitモデル準備中はオーバーレイProgressViewを表示する |
-| `Views/RecordingListView.swift` | `@FetchRequest(sortDescriptors: [NSSortDescriptor(key: "createdAt", ascending: false)])` で全Recordingを取得・表示する。セルタップで `RecordingDetailView` へ遷移する。スワイプ削除でFR-12を呼び出し、成功したら `cancelOrphanedUploads(context:)` で送信を取り消す。`.mpmmStartRecording` 通知を `onReceive` で購読し、ウィジェット起動時に録音画面を開く（FR-11） |
-| `Views/RecordingDetailView.swift` | SCR-02。再生コントロール（FR-06）・「文字起こし」「要約」タブ（FR-07）・コピー/共有ボタン（FR-09）・タイトル編集（FR-14）を持つ。タブ内でFR-07の状態に応じてProgressView/テキスト/未実行メッセージを切り替える |
-| `Views/RecordingView.swift` | SCR-03。`RecordingViewModel` の状態を表示する（経過時間・波形アニメーション・一時停止/停止ボタン） |
-| `Views/TranscriptionMethodSheetView.swift` | 文字起こしの実行方式（オンデバイス／クラウド）を選ぶモーダル（FR-16）。`TranscriptionEstimator` が算出した推定処理時間と概算費用を各カードに表示する。自動要約がオンの場合は、オンデバイスでも文字起こしの文章がGeminiへ送られ、要約の料金がかかることを示す。クラウド側のカードには、App Switcherでアプリを強制終了すると転送がキャンセルされる旨の注意書きを出す |
+| `Views/RecordingListView.swift` | `@FetchRequest(sortDescriptors: [NSSortDescriptor(key: "createdAt", ascending: false)])` で全Recordingを取得し、日付の見出しに分けて表示する。名前で絞り込む（FR-03）。セルタップで `RecordingDetailView` へ遷移する。スワイプ削除でFR-12を呼び出し、成功したら `cancelOrphanedUploads(context:)` で送信を取り消す。`.mpmmStartRecording` 通知を `onReceive` で購読し、ウィジェット起動時に録音画面を開く（FR-11） |
+| `Views/RecordingDetailView.swift` | SCR-02。再生コントロール（FR-06）・「文字起こし」「要約」タブ（FR-07）・コピー/共有ボタン（FR-09）・名前の変更（FR-14）を持つ。タブ内でFR-07の状態に応じて、段階の表示/文章/未処理/エラーの案内を切り替える。再生位置が動くたびに文章まで作り直さないよう、再生コントロールは `PlaybackBar` に分け、`PlaybackViewModel` だけを監視させる |
+| `Views/TranscriptEditorView.swift` | 文字起こしの編集画面（FR-08）。変更があるまま閉じようとしたら確認し、保存に失敗したら直した内容を残す。聞き直しながら直せるよう、再生の操作を持つ |
+| `Views/RecordingView.swift` | SCR-03。`RecordingViewModel` の状態を表示する（録音中かどうか・経過時間・音量の波形・一時停止/停止ボタン）。破棄の前に確認する |
+| `Views/TranscriptionMethodSheetView.swift` | 文字起こしの実行方式（オンデバイス／クラウド）を選ぶモーダル（FR-16）。`TranscriptionEstimator` が算出した推定処理時間と概算費用を各カードに表示する。カードの文言は `TranscriptionMethodCard` が組み立てる。録音停止直後は、名前の欄も出す（FR-14）。自動要約がオンの場合は、オンデバイスでも文字起こしの文章がGeminiへ送られ、要約の料金がかかることを示す。クラウド側のカードには、App Switcherでアプリを強制終了すると転送がキャンセルされる旨の注意書きを出す |
 | `Views/SettingsView.swift` | SCR-04。`UserDefaults` からトグル状態を読み取り、変更を即時保存する。Gemini APIキーを `KeychainService` 経由で保存する。`UsageTracker` の概算利用料金を表示する |
-| `ViewModels/RecordingViewModel.swift` | SCR-03の状態（`@Published` な経過時間・音量レベル・録音状態）を管理する。`AudioRecorderService` を呼び出して録音を制御する。録音停止後は画面遷移とは独立した `Task { }`（fire-and-forget）でFR-04・FR-05をバックグラウンド実行する（FR-02参照） |
-| `ViewModels/RecordingDetailViewModel.swift` | SCR-02の状態（再生位置・再生中フラグ・選択タブ・処理中フラグ）を管理する。`TranscriptionService`・`SummarizationService`・`AudioPlayerService` を呼び出す |
+| `ViewModels/RecordingViewModel.swift` | SCR-03の状態（`@Published` な経過時間・音量レベル・録音状態）を管理する。録音停止直後の名前の保存と、最近付けた名前の取り出しも担う（FR-14）。`AudioRecorderService` を呼び出して録音を制御する。録音停止後は画面遷移とは独立した `Task { }`（fire-and-forget）でFR-04・FR-05をバックグラウンド実行する（FR-02参照） |
+| `ViewModels/RecordingDetailViewModel.swift` | SCR-02の状態（処理中フラグ・エラー）を管理する。再生位置と再生中フラグは、同じファイルの `PlaybackViewModel` に分ける。`TranscriptionService`・`SummarizationService`・`AudioPlayerService` を呼び出す |
 | `Services/AudioRecorderService.swift` | `AVAudioRecorder` のライフサイクルを管理する。`AVAudioSession` のカテゴリ設定・録音開始・停止・音量レベル取得（`averagePower`）を担う。シングルトン（`.shared`）・`ObservableObject`（`@Published var isPaused`）とし、`RecordingViewModel` とApp Intents（`RecordingControlIntents.swift`）の両方から同一インスタンスを参照できるようにする（FR-19） |
 | `Activity/RecordingActivityAttributes.swift` | `ActivityAttributes` 準拠の `RecordingActivityAttributes` と、その `ContentState`（`effectiveStartDate`・`pausedElapsedSeconds`・`isPaused`）を定義する。メインアプリ・Widget Extensionの両ターゲットに追加する必要がある（両プロセスから型を参照するため） |
 | `Activity/RecordingControlIntents.swift` | `LiveActivityIntent` に準拠した `ToggleRecordingPauseIntent`・`StopRecordingIntent` を定義する。`perform()` はメインアプリのプロセス内で実行され、`AudioRecorderService.shared` を直接操作する。こちらもメイン・Widget両ターゲットへの追加が必須（`LiveActivityIntent`の実行はintentがアプリ本体のバンドルにも含まれていることが前提のため）。ただし`perform()`内で参照する`AudioRecorderService`・`PersistenceController`・`RecordingViewModel`はメインアプリターゲットにしか存在しないため、`#if APP_TARGET`で区切る（MPMMターゲットの`SWIFT_ACTIVE_COMPILATION_CONDITIONS`に`APP_TARGET`を追加し、Widget Extensionターゲットには追加しない。実機ビルドで検証済み：これがないとWidget Extension側のコンパイルが失敗する） |
@@ -370,7 +375,9 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Core/Notifications.swift` | `Notification.Name` の拡張。`.mpmmStartRecording`（ウィジェットdeep link経由の録音開始通知）を定義する |
 | `Models/RecordingStatus.swift` | `status` 文字列のenum（`recording / idle / transcribing / transcribed / summarizing / summarized / error`）。表示ラベルとバッジ色（`MPMMTheme` の各色）を提供する |
 | `Models/Recording+Extensions.swift` | Recordingエンティティに `statusEnum`（`RecordingStatus` enum変換）・`formattedDuration`（`"mm:ss"` 形式文字列）・`formattedCreatedAt` を追加する |
+| `Models/DisplayText.swift` | 画面に出す文章を組み立てる。一覧の日付の見出し（`RecordingDates`）・表示名と検索（`Recording.displayTitle`）・段落（`TranscriptParagraphs`）・コピー用の形（`SummaryText`）・エラーの案内（`ErrorAdvice`）。保存されている文章は変えない |
 | `Theme/Theme.swift` | 黒基調+アンバーのデザインシステム。配色（`MPMMTheme`）・タイポグラフィ（serif見出し／mono数値）・NavigationBar/List外観の一括設定を提供する |
+| `Theme/Components.swift` | 共通のボタン（`MPMMFilledButtonStyle`。アンバーの上の文字は黒）・未処理とエラーの型（`StatePanel`）・段階の表示（`ProcessSteps`） |
 | `Theme/MarkdownTheme.swift` | 要約タブの `swift-markdown-ui` 表示テーマ（`Theme.mpmm`）。`Theme.swift` の配色・タイポグラフィに準拠させる |
 | `MPMM.xcdatamodeld` | 3エンティティ（Recording・Transcription・Summary）のスキーマ定義。詳細は下記「Core Dataスキーマ」参照。`Xcode/` フォルダ直下に配置 |
 | `MPMMWidget/MPMMWidget.swift` | `StaticConfiguration` で3サイズ（`.systemSmall`・`.accessoryCircular`・`.accessoryRectangular`）のウィジェットを定義する。`Link(destination: URL(string: "mpmm://startRecording")!)` でアプリを起動する。更新はTimelineで固定（静的表示のため更新不要） |
@@ -440,7 +447,7 @@ iOSアプリのため `.env` ファイルは使用しない。シークレット
 
 | キー | 型 | デフォルト値 | 用途 |
 |---|---|---|---|
-| `autoTranscribe` | Bool | `true` | 録音停止後の自動文字起こし有効/無効 |
+| `autoTranscribe` | Bool | `true` | 録音停止後に、文字起こしの方法を選ぶ画面を出すか |
 | `autoSummarize` | Bool | `true` | 文字起こし後の自動要約有効/無効 |
 
 アプリが内部状態として保存するもの（UIからは変更しない）：

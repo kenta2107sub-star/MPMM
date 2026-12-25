@@ -2,20 +2,87 @@ import SwiftUI
 import CoreData
 import Combine
 
+// MARK: - 再生（FR-06）
+
+@MainActor
+final class PlaybackViewModel: ObservableObject {
+    @Published private(set) var isPlaying = false
+    @Published private(set) var position: Double = 0
+    @Published private(set) var loadError = false
+
+    private let service = AudioPlayerService()
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        service.$currentTime
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] time in
+                guard let self else { return }
+                position = service.duration > 0 ? time / service.duration : 0
+            }
+            .store(in: &cancellables)
+
+        service.$isPlaying
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.isPlaying = $0 }
+            .store(in: &cancellables)
+    }
+
+    func load(filePath: String) {
+        do {
+            try service.load(filePath: filePath)
+            loadError = false
+        } catch {
+            loadError = true
+        }
+    }
+
+    func toggle() {
+        if service.isPlaying { service.pause() } else { service.play() }
+    }
+
+    func stop() {
+        service.stop()
+        position = 0
+    }
+
+    func seek(to position: Double) {
+        service.seek(to: position)
+        self.position = position
+    }
+
+    func skip(_ seconds: Double) {
+        seek(to: Self.position(after: seconds, from: service.currentTime, duration: service.duration))
+    }
+
+    nonisolated static func position(after seconds: Double, from current: Double, duration: Double) -> Double {
+        duration > 0 ? min(max((current + seconds) / duration, 0), 1) : 0
+    }
+
+    // つまみを動かしている間も、離したときの位置が分かるようにする。
+    func time(at position: Double) -> String { Self.format(position * service.duration) }
+    var totalTime: String { Self.format(service.duration) }
+
+    // 一覧（Recording.formattedDuration）と同じ形にそろえる。
+    nonisolated static func format(_ seconds: Double) -> String {
+        let total = Int(seconds), h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%02d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    }
+}
+
+// MARK: - SCR-02
+
 @MainActor
 class RecordingDetailViewModel: ObservableObject {
-    @Published var isPlaying: Bool = false
-    @Published var playbackPosition: Double = 0
+    // 再生位置が動くたびに長い文章まで作り直さないよう、再生の状態は別に持つ。
+    let playback = PlaybackViewModel()
     @Published var isTranscribing: Bool = false
     @Published var isSummarizing: Bool = false
     @Published var transcriptionError: TranscriptionDetailError? = nil
     @Published var summaryError: SummaryDetailError? = nil
-    @Published var playerLoadError: Bool = false
     @Published var showMethodSheet: Bool = false
     @Published var showAPIKeyAlert: Bool = false
 
-    let playerService = AudioPlayerService()
-    private var cancellables = Set<AnyCancellable>()
     private let transcribeOnDevice: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
     private let autoSummarize: @MainActor (NSManagedObjectContext) async -> Void
 
@@ -29,58 +96,6 @@ class RecordingDetailViewModel: ObservableObject {
     ) {
         self.transcribeOnDevice = transcribeOnDevice
         self.autoSummarize = autoSummarize
-        playerService.$currentTime
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] time in
-                guard let self else { return }
-                let dur = self.playerService.duration
-                self.playbackPosition = dur > 0 ? time / dur : 0
-            }
-            .store(in: &cancellables)
-
-        playerService.$isPlaying
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] playing in
-                self?.isPlaying = playing
-            }
-            .store(in: &cancellables)
-    }
-
-    // MARK: - 再生（FR-06）
-    func loadAudio(filePath: String) {
-        do {
-            try playerService.load(filePath: filePath)
-        } catch {
-            playerLoadError = true
-        }
-    }
-
-    func togglePlayback() {
-        if playerService.isPlaying {
-            playerService.pause()
-        } else {
-            playerService.play()
-        }
-    }
-
-    func stopPlayback() {
-        playerService.stop()
-        playbackPosition = 0
-    }
-
-    func seek(to position: Double) {
-        playerService.seek(to: position)
-        playbackPosition = position
-    }
-
-    var formattedCurrentTime: String { formatTime(playerService.currentTime) }
-    var formattedDuration: String { formatTime(playerService.duration) }
-
-    private func formatTime(_ seconds: Double) -> String {
-        let total = Int(seconds)
-        let m = total / 60
-        let s = total % 60
-        return String(format: "%02d:%02d", m, s)
     }
 
     // MARK: - 文字起こし方式選択（FR-16）

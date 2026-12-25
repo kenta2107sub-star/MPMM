@@ -9,7 +9,7 @@ extension Theme {
     static let mpmm = Theme()
         .text {
             ForegroundColor(MPMMTheme.textPrimary)
-            FontSize(15)
+            FontSize(17)
         }
         .code {
             FontFamilyVariant(.monospaced)
@@ -26,22 +26,20 @@ extension Theme {
         .heading1 { configuration in
             configuration.label
                 .relativeLineSpacing(.em(0.15))
-                .markdownMargin(top: 8, bottom: 12)
+                .markdownMargin(top: 0, bottom: 0)
                 .markdownTextStyle {
-                    FontFamily(.system(.serif))
-                    FontWeight(.bold)
-                    FontSize(.em(1.6))
-                    ForegroundColor(MPMMTheme.textPrimary)
+                    FontWeight(.semibold)
+                    FontSize(.em(0.88))
+                    ForegroundColor(MPMMTheme.textSecondary)
                 }
         }
         .heading2 { configuration in
             configuration.label
                 .relativeLineSpacing(.em(0.15))
-                .markdownMargin(top: 20, bottom: 10)
+                .markdownMargin(top: 22, bottom: 8)
                 .markdownTextStyle {
-                    FontFamily(.system(.serif))
                     FontWeight(.semibold)
-                    FontSize(.em(1.3))
+                    FontSize(.em(1.18))
                     ForegroundColor(MPMMTheme.textPrimary)
                 }
         }
@@ -51,18 +49,18 @@ extension Theme {
                 .markdownTextStyle {
                     FontWeight(.semibold)
                     FontSize(.em(1.05))
-                    ForegroundColor(MPMMTheme.accent)
+                    ForegroundColor(MPMMTheme.textPrimary)
                 }
         }
         .paragraph { configuration in
             configuration.label
                 .fixedSize(horizontal: false, vertical: true)
-                .relativeLineSpacing(.em(0.3))
+                .relativeLineSpacing(.em(0.32))
                 .markdownMargin(top: 0, bottom: 12)
         }
         .listItem { configuration in
             configuration.label
-                .markdownMargin(top: .em(0.3))
+                .markdownMargin(top: .em(0.4))
         }
         .blockquote { configuration in
             HStack(spacing: 0) {
@@ -89,12 +87,13 @@ extension Theme {
                 .markdownTextStyle {
                     if configuration.row == 0 {
                         FontWeight(.semibold)
-                        ForegroundColor(MPMMTheme.accent)
+                        FontSize(.em(0.8))
+                        ForegroundColor(MPMMTheme.textSecondary)
                     }
                     BackgroundColor(nil)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 6)
+                .padding(.vertical, 8)
                 .padding(.horizontal, 12)
                 .relativeLineSpacing(.em(0.25))
         }

@@ -17,21 +17,39 @@ struct RecordingListView: View {
     @State private var deleteTarget: Recording?
     @State private var showDeleteAlert = false
     @State private var showDeleteError = false
+    @State private var searchText = ""
+    @State private var isSearching = false
+    @State private var now = Date()
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                Group {
-                    if recordings.isEmpty {
-                        emptyState
-                    } else {
-                        recordingList
-                    }
+            Group {
+                if recordings.isEmpty {
+                    emptyState
+                } else {
+                    recordingList
                 }
-
-                recordButton
-                    .padding(.bottom, 32)
             }
+            // 行に重ねず、下端に場所を取る。行を押すつもりで録音が始まるのを防ぐ。
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !isSearching {
+                    recordButton
+                        .padding(.top, 24)
+                        .padding(.bottom, 10)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        .background {
+                            LinearGradient(stops: [
+                                .init(color: MPMMTheme.background.opacity(0), location: 0),
+                                .init(color: MPMMTheme.background, location: 0.3)
+                            ], startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea()
+                        }
+                }
+            }
+            // 開いたまま日をまたいでも、「今日」「昨日」を正しく出す。
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in now = Date() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in now = Date() }
             .background(MPMMTheme.background.ignoresSafeArea())
             .navigationTitle("MPMM")
             .navigationBarTitleDisplayMode(.large)
@@ -92,37 +110,63 @@ struct RecordingListView: View {
             }
         }
         .buttonStyle(.mpmmPress)
+        .accessibilityLabel("録音を開始")
     }
 
     // MARK: - リスト
 
+    private var filtered: [Recording] { recordings.filter { $0.matchesName(searchText) } }
+
+    // 並びは作成日時の新しい順なので、同じ見出しは必ず続いている。
+    private var sections: [(title: String, items: [Recording])] {
+        filtered.reduce(into: []) { result, recording in
+            let title = RecordingDates.section(for: recording.createdAt ?? now, now: now)
+            if result.last?.title == title { result[result.count - 1].items.append(recording) }
+            else { result.append((title, [recording])) }
+        }
+    }
+
     private var recordingList: some View {
         List {
-            ForEach(recordings) { recording in
-                NavigationLink {
-                    RecordingDetailView(
-                        recording: recording,
-                        onDelete: { delete(recording) }
-                    )
-                } label: {
-                    RecordingRowView(recording: recording)
-                }
-                .listRowBackground(MPMMTheme.background)
-                .listRowSeparatorTint(MPMMTheme.border)
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) {
-                        deleteTarget = recording
-                        showDeleteAlert = true
-                    } label: {
-                        Label("削除", systemImage: "trash")
-                    }
+            ForEach(sections, id: \.title) { section in
+                Section {
+                    ForEach(section.items) { row($0) }
+                } header: {
+                    Text(section.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MPMMTheme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 2)
+                        .padding(.bottom, 6)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                        .background(MPMMTheme.background)
                 }
             }
         }
         .listStyle(.plain)
+        .listSectionSpacing(.compact)
+        .searchable(text: $searchText, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "名前で探す")
+        .overlay { if filtered.isEmpty { ContentUnavailableView.search(text: searchText) } }
         .scrollContentBackground(.hidden)
         .background(MPMMTheme.background)
-        .contentMargins(.bottom, 112, for: .scrollContent)
+    }
+
+    private func row(_ recording: Recording) -> some View {
+        NavigationLink {
+            RecordingDetailView(recording: recording, onDelete: { delete(recording) })
+        } label: {
+            RecordingRowView(recording: recording, now: now)
+        }
+        .listRowBackground(MPMMTheme.background)
+        .listRowSeparatorTint(MPMMTheme.border)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                deleteTarget = recording
+                showDeleteAlert = true
+            } label: {
+                Label("削除", systemImage: "trash")
+            }
+        }
     }
 
     // MARK: - 空状態
@@ -162,23 +206,38 @@ struct RecordingListView: View {
 
 struct RecordingRowView: View {
     @ObservedObject var recording: Recording
+    let now: Date
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(recording.title ?? "")
-                .font(.mpmmDisplay(17, weight: .semibold))
+        VStack(alignment: .leading, spacing: 6) {
+            Text(recording.displayTitle)
+                .font(.headline)
                 .foregroundStyle(MPMMTheme.textPrimary)
-            HStack(spacing: 3) {
-                Text("録音時間：")
-                    .font(.caption)
-                Text(recording.formattedDuration)
-                    .font(.mpmmMono(12))
-                Spacer()
+                .lineLimit(2)
+            // 文字を大きくしたときは、日時と状態を縦に積む。
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                HStack(spacing: 10) {
+                    if let dateText { Text(dateText) }
+                    Text(recording.formattedDuration).font(.system(.footnote, design: .monospaced))
+                }
+                .font(.footnote)
+                .foregroundStyle(MPMMTheme.textSecondary)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 StatusBadge(status: recording.statusEnum)
             }
-            .foregroundStyle(MPMMTheme.textSecondary)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
+    }
+
+    // 見出しが「今日」「昨日」なら日付を、題名に時刻が入っているなら時刻を省く。
+    private var dateText: String? {
+        let date = recording.createdAt ?? Date()
+        let day = Calendar.japanese.isDate(date, inSameDayAs: now) || RecordingDates.isYesterday(date, now: now) ? nil : RecordingDates.day(date)
+        let parts = [day, recording.isUntitled ? nil : RecordingDates.time(date)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 }
 
@@ -206,8 +265,7 @@ struct StatusBadge: View {
                 )
                 .onChange(of: isActive, initial: true) { _, active in pulse = active }
             Text(status.label)
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.3)
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(MPMMTheme.textSecondary)
         }
     }
