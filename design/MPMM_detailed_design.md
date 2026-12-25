@@ -1124,7 +1124,7 @@ enum AutoSummarizeService {
 - **`@MainActor` にした理由（コードレビュー🔴2対応・2026-08-01）**：`beginBackgroundTask` の `expirationHandler` と `defer` の両方から同じ `bgTask` 変数を捕捉する必要があり、非MainActor関数内では Swift 6 の並行性チェックで「reference to captured var in concurrently-executing code」となりビルドが通らない。`TranscriptionService.swift` と同じ捕捉パターンに揃えるため、クラス全体を `@MainActor` にした
 - **`expirationHandler` は必ず指定する（コードレビュー🔴2対応）**：以前は省略（nil）していた。Apple公式ドキュメントでは `beginBackgroundTask` は必ず `endBackgroundTask` と対にする必要があり、怠るとwatchdogによってアプリごと強制終了される（バックグラウンドタスク不具合の最大要因とされている）。猶予切れ時に自前で `endBackgroundTask` を呼ぶハンドラを渡す
 - **形式は送る直前に `SummaryFormatStore().format(for: recordingId)` で読む**：要約を始める入口は3つ（録音停止直後・SCR-02・`AutoSummarizeService`）あるが、どれも `summarize(recordingId:)` を通るため、読み取りはここだけで済む
-- **作り直しに失敗したら今の要約を残す**：Summaryがすでにあるときは `status` を `summarized` に戻し、エラーは呼び出し元に投げる。`RecordingDetailViewModel` は `remakeError` に入れ、SCR-02がアラートで伝える
+- **作り直しに失敗したら今の要約を残す**：Summaryがすでにあるときは `status` を `summarized` に戻し、`lastErrorDetail` に理由を残す。SCR-02は、要約の上に案内を出す（画面を離れている間の失敗も伝わる）
 - **HTTP 429 は `quotaExhausted` として区別する**：APIクレジット枯渇はユーザーの取るべき行動（残高確認）が他のHTTPエラーと異なるため、専用のエラーケースにして専用文言を出す（FR-05 エラー⑤）
 - **失敗時は `Recording.lastErrorDetail` に詳細を残す（コードレビュー🟡1対応）**：`AutoSummarizeService`（FR-18）経由のバックグラウンド要約はViewModelを経由しないため、失敗の詳細が画面に出せなかった。`detailMessage(for:)` で `SummarizationError` を文言に変換し、`updateStatus(_:detail:...)` で保存する。成功時は `nil` にクリアする
 
@@ -1219,6 +1219,7 @@ class SummarizationService {
 
         await updateStatus(.summarizing, recordingId: recordingId, context: context)
 
+        let format = SummaryFormatStore().format(for: recordingId)
         do {
             let summaryText: String
             if transcriptionText.count <= chunkSize {
@@ -1261,12 +1262,18 @@ class SummarizationService {
                 try? context.save()
             }
         } catch let error as SummarizationError {
-            await updateStatus(.error, detail: Self.detailMessage(for: error), recordingId: recordingId, context: context)
+            await recordFailure(Self.detailMessage(for: error), recordingId: recordingId, context: context)
             throw error
         } catch {
-            await updateStatus(.error, detail: "ネットワーク接続を確認し、もう一度試してください。", recordingId: recordingId, context: context)
+            await recordFailure("ネットワーク接続を確認し、もう一度試してください。", recordingId: recordingId, context: context)
             throw SummarizationError.networkError(error)
         }
+    }
+
+    // 作り直しの失敗では、今の要約をそのまま読めるよう summarized に戻す。理由は残し、SCR-02で伝える
+    private func recordFailure(_ detail: String, recordingId: UUID, context: NSManagedObjectContext) async {
+        let hasSummary = await context.perform { Summary.fetch(for: recordingId, context: context)?.text?.isEmpty == false }
+        await updateStatus(hasSummary ? .summarized : .error, detail: detail, recordingId: recordingId, context: context)
     }
 
     // コードレビュー🟡1対応：バックグラウンド経由（AutoSummarizeService等）で失敗した場合も
@@ -1595,6 +1602,8 @@ class RecordingDetailViewModel: ObservableObject {
         } catch {
             summaryError = .parseFailed
         }
+        // 作り直しの失敗では今の要約を見せ続ける。理由はRecording.lastErrorDetailから出す
+        if Summary.fetch(for: recordingId, context: context)?.text?.isEmpty == false { summaryError = nil }
         isSummarizing = false
     }
 }
@@ -1819,7 +1828,7 @@ struct TranscriptionMethodCard {
    backgroundセッションを再接続し、`pendingTasks` をUserDefaultsから復元する
 2. `RecordingRecoveryService.recoverStuckStatuses(context:)`（FR-15）
    中断されたまま残っている `transcribing`/`summarizing` ステータスを復旧する。続けて `CloudTranscriptionService.shared.cancelOrphanedUploads(context:)`（FR-12）で、録音が削除された送信を取り消す
-3. `CloudTranscriptionService.cleanupOrphanedPendingUploads()`（コードレビュー🟡4対応）
+3. `CloudTranscriptionService.cleanupOrphanedPendingUploads()`（コードレビュー🟡4対応）。続けて `SummaryFormatStore().removeDeletedRecordings(context:)` で、削除された録音の要約の形式の記憶を消す（FR-05）
    `PendingUploads` 内で1時間以上残っている孤立した一時ファイルを削除する
 4. `PendingImportService.importPendingFiles(context:)`（FR-21）
    共有シート経由でインポート待ちになっている音声ファイルを取り込む。続けて `RecordingFinalizer.finalizeAll(in:isRecording:)`（FR-15）で、中身がADTSのまま残った音声をm4aへ直す
@@ -1885,6 +1894,8 @@ struct MPMMApp: App {
                     await CloudTranscriptionService.shared.cancelOrphanedUploads(context: persistenceController.viewContext)
                     // コードレビュー🟡4対応：転送完了イベントが届かず残り続けたPendingUploadsの孤立ファイルを掃除する
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
+                    // FR-05：削除された録音の、要約の形式の記憶を消す
+                    SummaryFormatStore().removeDeletedRecordings(context: persistenceController.viewContext)
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
                     await PendingImportService.importPendingFiles(context: persistenceController.viewContext)
                     // FR-15・FR-21：異常終了で残った録音や、取り込んだADTSの音声を、長さが正しく出るm4aへ直す

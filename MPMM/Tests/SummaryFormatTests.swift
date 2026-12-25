@@ -132,7 +132,20 @@ final class SummaryFormatTests: XCTestCase {
         }
         XCTAssertEqual(Summary.fetch(for: id, context: context)?.text, "今の要約")
         XCTAssertEqual(recording.statusEnum, .summarized)
+        // 画面を離れている間に失敗しても、開いたときに伝えられるよう理由を残す。
+        XCTAssertEqual(recording.lastErrorDetail, "要約に失敗しました（エラーコード: 402）。もう一度試してください。")
+
+        try await SummarizationService.shared.summarize(recordingId: id, context: context, formats: store) { _ in "新しい要約" }
         XCTAssertNil(recording.lastErrorDetail)
+    }
+
+    func testDetailScreen_keepsShowingSummaryWhenRemakeFails() async throws {
+        let remade = try XCTUnwrap(makeRecording(summary: "今の要約").id), first = try XCTUnwrap(makeRecording().id)
+        let viewModel = RecordingDetailViewModel(summarize: { _, _ in throw SummarizationError.httpError(503) })
+        await viewModel.startSummarization(recordingId: remade, context: context)
+        XCTAssertNil(viewModel.summaryError)
+        await viewModel.startSummarization(recordingId: first, context: context)
+        XCTAssertEqual(viewModel.summaryError, .httpError(503))
     }
 
     func testFirstSummaryFailure_isShownAsError() async throws {

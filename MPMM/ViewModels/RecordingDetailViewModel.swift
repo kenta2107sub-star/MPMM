@@ -79,13 +79,12 @@ class RecordingDetailViewModel: ObservableObject {
     @Published var isSummarizing: Bool = false
     @Published var transcriptionError: TranscriptionDetailError? = nil
     @Published var summaryError: SummaryDetailError? = nil
-    /// 作り直しの失敗。今の要約は残っているため、画面を替えずにアラートで伝える（FR-05）。
-    @Published var remakeError: SummaryDetailError? = nil
     @Published var showMethodSheet: Bool = false
     @Published var showAPIKeyAlert: Bool = false
 
     private let transcribeOnDevice: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
     private let autoSummarize: @MainActor (NSManagedObjectContext) async -> Void
+    private let summarize: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
 
     init(
         transcribeOnDevice: @escaping @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
@@ -93,10 +92,14 @@ class RecordingDetailViewModel: ObservableObject {
         },
         autoSummarize: @escaping @MainActor (NSManagedObjectContext) async -> Void = {
             await AutoSummarizeService.summarizePendingTranscriptions(context: $0)
+        },
+        summarize: @escaping @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
+            try await SummarizationService.shared.summarize(recordingId: $0, context: $1)
         }
     ) {
         self.transcribeOnDevice = transcribeOnDevice
         self.autoSummarize = autoSummarize
+        self.summarize = summarize
     }
 
     // MARK: - 文字起こし方式選択（FR-16）
@@ -140,7 +143,7 @@ class RecordingDetailViewModel: ObservableObject {
         summaryError = nil
         isSummarizing = true
         do {
-            try await SummarizationService.shared.summarize(recordingId: recordingId, context: context)
+            try await summarize(recordingId, context)
         } catch SummarizationError.apiKeyMissing {
             showAPIKeyAlert = true
         } catch SummarizationError.emptyTranscription {
@@ -154,10 +157,8 @@ class RecordingDetailViewModel: ObservableObject {
         } catch {
             summaryError = .parseFailed
         }
-        if let error = summaryError, Summary.fetch(for: recordingId, context: context)?.text?.isEmpty == false {
-            summaryError = nil
-            remakeError = error
-        }
+        // 作り直しの失敗では今の要約を見せ続ける。理由はRecording.lastErrorDetailから出す（FR-05）。
+        if Summary.fetch(for: recordingId, context: context)?.text?.isEmpty == false { summaryError = nil }
         isSummarizing = false
     }
 }

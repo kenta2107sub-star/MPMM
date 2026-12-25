@@ -223,10 +223,10 @@ class SummarizationService {
     }
 
     // MARK: - ヘルパー
-    // 作り直しの失敗では、今の要約をそのまま読めるよう「要約済み」に戻す（FR-05）。
+    // 作り直しの失敗では、今の要約をそのまま読めるよう「要約済み」に戻す。理由は残し、SCR-02で伝える（FR-05）。
     private func recordFailure(_ detail: String, recordingId: UUID, context: NSManagedObjectContext) async {
         let hasSummary = await context.perform { Summary.fetch(for: recordingId, context: context)?.text?.isEmpty == false }
-        await updateStatus(hasSummary ? .summarized : .error, detail: hasSummary ? nil : detail, recordingId: recordingId, context: context)
+        await updateStatus(hasSummary ? .summarized : .error, detail: detail, recordingId: recordingId, context: context)
     }
 
     // detailを指定した場合はRecording.lastErrorDetailに保存する（コードレビュー🟡1対応）。

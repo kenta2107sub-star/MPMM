@@ -27,7 +27,6 @@ struct RecordingDetailView: View {
     @State private var showSettings = false
     @State private var summaryFormat: SummaryFormat
     @State private var remakeFormat: SummaryFormat?
-    @Environment(\.openURL) private var openURL
 
     init(recording: Recording, onDelete: @escaping () -> Void) {
         _recording = ObservedObject(wrappedValue: recording)
@@ -116,19 +115,12 @@ struct RecordingDetailView: View {
             SettingsView()
         }
         // FR-05：別の形式で作り直す
-        .alert("「\(remakeFormat?.name ?? "")」で作り直しますか？", isPresented: isPresent($remakeFormat), presenting: remakeFormat) { format in
+        .alert("「\(remakeFormat?.name ?? "")」で作り直しますか？",
+               isPresented: Binding { remakeFormat != nil } set: { if !$0 { remakeFormat = nil } }, presenting: remakeFormat) { format in
             Button("作り直す") { summarize(as: format) }
             Button("キャンセル", role: .cancel) {}
         } message: { _ in
             Text("今の要約は置き換わります。文字起こしの文章をGoogleのサーバーに送信し、料金がかかります。")
-        }
-        .alert("作り直せませんでした", isPresented: isPresent($viewModel.remakeError), presenting: viewModel.remakeError) { error in
-            if ErrorAdvice(detail: error.message).needsBalance {
-                Button("AI Studioで残高を確認") { openURL(ErrorAdvice.balanceURL) }
-            }
-            Button("OK", role: .cancel) {}
-        } message: { error in
-            Text(ErrorAdvice(detail: error.message).message + "\n今の要約は残っています。")
         }
         // 方式選択シートが閉じ終わる前はアラートを表示できないため、onDismissまで待つ。
         .sheet(isPresented: $viewModel.showMethodSheet, onDismiss: {
@@ -153,10 +145,6 @@ struct RecordingDetailView: View {
                 }
             }
         }
-    }
-
-    private func isPresent<T>(_ value: Binding<T?>) -> Binding<Bool> {
-        Binding { value.wrappedValue != nil } set: { if !$0 { value.wrappedValue = nil } }
     }
 
     // 要約があるとき、または要約で失敗したときは、要約から見せる。
@@ -302,6 +290,7 @@ struct RecordingDetailView: View {
             // 裏で始まった要約の失敗はviewModelに届かないため、保存された状態から表示する（FR-05）。
             errorPanel(title: "要約できませんでした", detail: recording.lastErrorDetail ?? "もう一度試してください。", retry: { summarize() })
         } else if let text = summary?.text, !text.isEmpty {
+            if let detail = recording.lastErrorDetail { remakeNotice(detail) }
             Markdown(text)
                 // FR-05：保存済みの要約を開くだけで、本文に含まれる画像URLへ通信しない。
                 .markdownImageProvider(.asset)
@@ -313,7 +302,11 @@ struct RecordingDetailView: View {
             StatePanel(symbol: "text.badge.star", title: "まだ要約していません",
                        message: "文字起こしの文章をGoogleのサーバーに送信して要約します。料金がかかります。") {
                 VStack(spacing: 20) {
-                    SummaryFormatPicker(selection: $summaryFormat)
+                    // 押した時点で覚える。「要約を作る」を押す前に裏の要約（FR-18）が始まっても、選んだ形式で作られる。
+                    SummaryFormatPicker(selection: Binding { summaryFormat } set: {
+                        summaryFormat = $0
+                        if let id = recording.id { SummaryFormatStore().choose($0, for: id) }
+                    })
                     Button("要約を作る") { summarize(as: summaryFormat) }.buttonStyle(.mpmmPrimary)
                 }
             }
@@ -324,6 +317,34 @@ struct RecordingDetailView: View {
                 Button("文字起こしを始める") { viewModel.presentMethodSheet() }.buttonStyle(.mpmmPrimary)
             }
         }
+    }
+
+    // 作り直しの失敗（FR-05）。画面を離れている間の失敗も伝わるよう、閉じるか次に成功するまで残す。
+    private func remakeNotice(_ detail: String) -> some View {
+        let advice = ErrorAdvice(detail: detail)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(MPMMTheme.errorColor)
+                Text("作り直せませんでした").font(.subheadline.weight(.semibold)).foregroundStyle(MPMMTheme.textPrimary)
+            }
+            Text(advice.message + "今の要約は残っています。")
+                .font(.footnote).foregroundStyle(MPMMTheme.textSecondary).lineSpacing(3)
+            HStack(spacing: 24) {
+                if advice.needsBalance { Link("AI Studioで残高を確認", destination: ErrorAdvice.balanceURL) }
+                Button("閉じる") {
+                    recording.lastErrorDetail = nil
+                    try? viewContext.save()
+                }
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(MPMMTheme.accent)
+            .frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .background(MPMMTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium))
+        .padding(.bottom, 16)
     }
 
     // MARK: - 下に固定する操作
