@@ -79,6 +79,7 @@ struct TranscriptEditorView: View {
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(MPMMTheme.textSecondary)
         }
+        .disabled(player.loadError)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .background(MPMMTheme.surface)

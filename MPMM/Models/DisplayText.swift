@@ -74,25 +74,48 @@ extension Recording {
 enum TranscriptParagraphs {
     // 表示だけを分け、文字は足さない。保存・コピー・共有する文章は変えない。
     static func split(_ text: String, target: Int = 120) -> [String] {
-        var paragraphs: [String] = [], current = ""
-        func close() {
-            let trimmed = current.trimmingCharacters(in: .whitespaces)
-            if !trimmed.isEmpty { paragraphs.append(trimmed) }
-            current = ""
+        let characters = Array(text)
+        var paragraphs: [String] = [], start = 0, sentenceEnded = false
+
+        func close(before end: Int) {
+            let paragraph = String(characters[start..<end]).trimmingCharacters(in: .whitespaces)
+            if !paragraph.isEmpty { paragraphs.append(paragraph) }
+            start = end
+            sentenceEnded = false
         }
-        var previous: Character = " "
-        for character in text {
-            if character == "\n" { close(); previous = character; continue }
-            // 文の終わりの後の空白は、発言の切れ目とみなす。
-            if character == " ", "。？！?!".contains(previous) { close(); previous = character; continue }
-            current.append(character)
-            // 切れ目のない長い文章は、文の終わりで分ける。句点がなければ読点・空白で分ける。
-            if current.count >= target, "。？！?!".contains(character) { close() }
-            else if current.count >= target * 2, "、 ".contains(character) { close() }
-            previous = character
+
+        for (index, character) in characters.enumerated() {
+            if character == "\n" {
+                close(before: index)
+                start = index + 1
+                continue
+            }
+            let next = index + 1 < characters.count ? characters[index + 1] : "\n"
+            // 「。」」「!?」のように続く記号までを、1つの文とみなす。
+            sentenceEnded = "。？！?!".contains(character) || (sentenceEnded && "」』）)】”\"".contains(character))
+            let count = index + 1 - start
+            if sentenceEnded {
+                guard !"。？！?!」』）)】”\"".contains(next) else { continue }
+                // 文の終わりの後の空白は、発言の切れ目とみなす。
+                if next == " " {
+                    if !isInsideName(characters, at: index) { close(before: index + 1) }
+                } else if count >= target {
+                    close(before: index + 1)
+                }
+            } else if (count >= target * 2 && "、 ".contains(character)) || count >= target * 4 {
+                // 句点がなければ読点・空白で、それもなければ長さで分ける。
+                close(before: index + 1)
+            }
         }
-        close()
+        close(before: characters.count)
         return paragraphs
+    }
+
+    // 「Yahoo! ニュース」のように、半角の記号の後に英数字・カタカナが続くときは、文の途中とみなす。
+    private static func isInsideName(_ characters: [Character], at index: Int) -> Bool {
+        guard "?!".contains(characters[index]), index + 2 < characters.count,
+              let scalar = characters[index + 2].unicodeScalars.first else { return false }
+        return scalar.isASCII || (0x30A0...0x30FF).contains(scalar.value)
     }
 }
 
@@ -104,7 +127,9 @@ enum SummaryText {
         for raw in markdown.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "**", with: "")
             if line.hasPrefix("|") {
-                let cells = line.split(separator: "|", omittingEmptySubsequences: false).dropFirst().dropLast()
+                // 行末の「|」は省かれることがある。
+                let cells = line.dropFirst().split(separator: "|", omittingEmptySubsequences: false)
+                    .dropLast(line.hasSuffix("|") ? 1 : 0)
                     .map { $0.trimmingCharacters(in: .whitespaces) }
                 if cells.allSatisfy({ $0.allSatisfy { "-: ".contains($0) } }) { continue }
                 guard header != nil else { header = cells; continue }
@@ -130,14 +155,12 @@ enum SummaryText {
         return text.components(separatedBy: "\n").contains { $0.hasPrefix("・") && !$0.hasPrefix("・なし") } ? text : nil
     }
 
-    // 担当｜内容｜期限 → 担当：内容（期限）。空の欄は、記号ごと省く。
+    // 担当｜内容｜期限 → 担当：内容（期限）。空・「-」・「なし」の欄は記号ごと省き、すべて省けたら行を出さない。
     private static func row(_ cells: [String]) -> String? {
-        let filled = cells.filter { !$0.isEmpty && $0 != "-" }
-        guard let first = filled.first, first != "なし" else { return nil }
-        guard cells.count == 3 else { return filled.joined(separator: " / ") }
-        let owner = cells[0].isEmpty || cells[0] == "-" ? "" : cells[0] + "："
-        let due = cells[2].isEmpty || cells[2] == "-" ? "" : "（\(cells[2])）"
-        return owner + cells[1] + due
+        let values = cells.map { ["", "-", "なし"].contains($0) ? nil : $0 }
+        guard values.contains(where: { $0 != nil }) else { return nil }
+        guard cells.count == 3 else { return values.compactMap { $0 }.joined(separator: " / ") }
+        return (values[0].map { $0 + "：" } ?? "") + cells[1] + (values[2].map { "（" + $0 + "）" } ?? "")
     }
 }
 

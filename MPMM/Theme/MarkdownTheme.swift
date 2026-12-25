@@ -3,7 +3,7 @@ import MarkdownUI
 
 // MARK: - 要約タブ用 Markdown テーマ
 //
-// 見出しはserif、本文はsans、コードはmonoという MPMMTheme の階層をそのまま反映する。
+// 見出しと本文は同じsansで、大きさと太さ・余白で階層を作る。コードはmono。色は MPMMTheme に合わせる。
 
 extension Theme {
     static let mpmm = Theme()

@@ -91,7 +91,31 @@ final class DisplayTextTests: XCTestCase {
         }
     }
 
+    func testParagraphs_doNotBreakInsideSentences() {
+        XCTAssertEqual(TranscriptParagraphs.split("Yahoo! ニュースを見ました。 次です。"), ["Yahoo! ニュースを見ました。", "次です。"])
+        XCTAssertEqual(TranscriptParagraphs.split("本当ですか? はい。"), ["本当ですか?", "はい。"])
+        // 長い文章でも、閉じ括弧や続きの記号を次の段落に送らない。
+        let quoted = String(repeating: "あ", count: 119) + "。」と言いました。" + String(repeating: "い", count: 119) + "!?次です。"
+        let paragraphs = TranscriptParagraphs.split(quoted)
+        XCTAssertEqual(paragraphs.joined(), quoted)
+        XCTAssertFalse(paragraphs.contains { "」?".contains($0.first ?? " ") }, "\(paragraphs)")
+    }
+
+    func testParagraphs_longTextWithoutAnyBreakIsStillSplitQuickly() {
+        let text = String(repeating: "あ", count: 30_000), start = Date()
+        let paragraphs = TranscriptParagraphs.split(text)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertGreaterThan(paragraphs.count, 1)
+        XCTAssertEqual(paragraphs.joined(), text)
+    }
+
     // MARK: - FR-09：コピーの形
+
+    func testSummaryActions_keepWorkWithoutOwnerOrClosingBar() {
+        // 担当が決まっていない作業も、行末の「|」を省いた行も、内容を落とさない。
+        let text = "## アクションアイテム\n| 担当 | 内容 | 期限 |\n|---|---|---|\n| なし | 会議室の予約 | 来週 |\n| 山田 | 計画の提出 | 来週金曜\n| 田中 | 予算案 | なし |"
+        XCTAssertEqual(SummaryText.actions(text), "【アクションアイテム】\n・会議室の予約（来週）\n・山田：計画の提出（来週金曜）\n・田中：予算案")
+    }
 
     private let minutes = """
     # 議事録

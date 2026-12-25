@@ -60,7 +60,7 @@
 
 | キー | 値 | 説明 |
 |---|---|---|
-| `NSMicrophoneUsageDescription` | `「マイクを使用して会議を録音します」` | マイク権限ダイアログのメッセージ |
+| `NSMicrophoneUsageDescription` | `「会議の録音にマイクを使用します。」` | マイク権限ダイアログのメッセージ |
 | `UIBackgroundModes` | `[audio]` | バックグラウンド録音を許可 |
 | `NSSupportsLiveActivities` | `true` | ライブアクティビティ（FR-19）を有効化する |
 
@@ -114,7 +114,7 @@
 │       ├── autoTranscribe: true ──────────────────────┐  │
 │       │                                              │  │
 │       ↓                                              │  │
-│  [手動:「文字起こし」ボタン]               [自動トリガー]  │
+│  [手動:「文字起こしを始める」ボタン]       [自動トリガー]  │
 │       │                                              │  │
 │       └──────────────────────┬───────────────────────┘  │
 │                              ↓                           │
@@ -130,7 +130,7 @@
 │                        ├── autoSummarize: true ───────┐  │
 │                        │                              │  │
 │                        ↓                              │  │
-│              [手動:「要約」ボタン]          [自動トリガー]  │
+│              [手動:「要約を作る」ボタン]    [自動トリガー]  │
 │                        │                              │  │
 │                        └──────────────┬───────────────┘  │
 │                                       ↓                  │
@@ -272,7 +272,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │   │
 │   ├── ViewModels/
 │   │   ├── RecordingViewModel.swift   # SCR-03の状態管理（録音時間・波形レベル・録音開始停止）
-│   │   └── RecordingDetailViewModel.swift  # SCR-02の状態管理（再生位置・タブ選択・処理状態）
+│   │   └── RecordingDetailViewModel.swift  # SCR-02の状態管理（処理状態・エラー。再生位置は同じファイルのPlaybackViewModel）
 │   │
 │   ├── Activity/
 │   │   ├── RecordingActivityAttributes.swift # ActivityKitのAttributes/ContentState定義（メイン・Widget両ターゲットに所属）
@@ -358,7 +358,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Services/CloudTranscriptionService.swift` | シングルトン（`.shared`）。`URLSessionConfiguration.background` で構成したセッションを使い、音声をbase64で埋め込んだリクエストをGemini APIへアップロードする（FR-17）。74MBを超える音声は、送信用に軽くしたコピー（AAC・モノラル・16kHz・32kbps）を作って送る。アプリ終了後の転送完了にも対応するため、taskIdentifier→recordingIdの対応表を`UserDefaults`に永続化し、`reattachSession()`で復元する。アップロード用の一時ファイルは `Application Support/PendingUploads/` に置き（tmpはバックグラウンド中に消去されるため）、iCloudバックアップから除外する。`cleanupOrphanedPendingUploads()` で起動時に孤立ファイルを掃除する。`cancelOrphanedUploads(context:)` で、録音が削除された送信を取り消す（FR-12） |
 | `Services/TranscriptionEstimator.swift` | 録音時間から、オンデバイス方式の推定処理時間（NF-08で自己計測した実測レートを使用）とクラウド方式の概算費用（円）を算出する。`TranscriptionMethodSheetView` の表示専用（FR-16） |
 | `Services/SummarizationService.swift` | シングルトン・`@MainActor`。Gemini APIへの通信を担う。プロンプト組み立て（6分類判定・FR-05）・チャンク分割（30,000文字超。途中で録音が削除されたら残りを送らない）・`URLSession` でのPOST送信・レスポンスのJSONデコードを行う。`beginBackgroundTask`（`expirationHandler` 付き）で画面ロック中の実行猶予を確保する。HTTP 429 は `quotaExhausted` として区別する。`usageMetadata` を `UsageTracker` に記録する。Core Dataへの保存と `Recording.status`・`lastErrorDetail` の更新も担う |
-| `Services/AutoSummarizeService.swift` | アプリ起動時・前面に戻ったとき・前面でクラウド文字起こし（FR-17）が終わったとき・詳細画面からのオンデバイス文字起こし（FR-04）が終わったときに実行。まだ要約されていない録音（`status == "transcribed"` かつ要約なし）を拾い、`SummarizationService` を呼び出す（FR-18）。レート制限を考慮し並列実行せず1件ずつ順に処理し、アプリが前面から外れたら残りは次に戻ったときに回す。設定の「自動要約」がOFFの場合は何もしない。`RecordingRecoveryService`（状態を戻すだけ）とは目的が異なるため別ファイルに分離している |
+| `Services/AutoSummarizeService.swift` | アプリ起動時・前面に戻ったとき・前面でクラウド文字起こし（FR-17）が終わったとき・詳細画面からのオンデバイス文字起こし（FR-04）が終わったときに実行。まだ要約されていない録音（`status == "transcribed"` かつ要約なし）を拾い、`SummarizationService` を呼び出す（FR-18）。レート制限を考慮し並列実行せず1件ずつ順に処理し、アプリが前面から外れたら残りは次に戻ったときに回す。設定の「文字起こしの後に自動で要約する」がOFFの場合は何もしない。`RecordingRecoveryService`（状態を戻すだけ）とは目的が異なるため別ファイルに分離している |
 | `Services/KeychainService.swift` | `kSecClassGenericPassword` を使ったKeychain CRUD（`save` / `load` / `delete`）を提供する静的クラス。アプリ全体で唯一のシークレット保存先 |
 | `Services/UsageTracker.swift` | Gemini APIレスポンスの `usageMetadata` から入力/出力トークン数を `UserDefaults` に累積し、公開単価（gemini-3.5-flash-lite基準）から概算利用料金（円換算）を算出するシングルトン（FR-10） |
 | `Services/RecordingFinalizer.swift` | 録音中のファイルは、途中で終わっても読めるADTSで書く。録音の停止時と起動時に、再圧縮せずにm4aへ直す（ADTSのままでは再生の長さが正しく出ないため）。変換に失敗したら元のファイルを残し、次回起動時にやり直す（FR-02・FR-15） |
@@ -391,12 +391,12 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | 属性名 | 型 | オプショナル | 説明 |
 |---|---|---|---|
 | `id` | UUID | No | 主キー。`NSManagedObject` 生成時に `UUID()` をデフォルト値として設定 |
-| `title` | String | No | 「録音 yyyy/MM/dd HH:mm」形式の自動生成タイトル |
+| `title` | String | No | 「yyyy/MM/dd HH:mm」形式の自動生成タイトル |
 | `filePath` | String | No | Documents/recordings/{UUID}.m4a の絶対パス |
 | `duration` | Double | No | 録音時間（秒）。録音停止後に更新する |
 | `createdAt` | Date | No | 録音開始日時 |
 | `status` | String | No | RecordingStatus enumのrawValue文字列 |
-| `lastErrorDetail` | String | **Yes** | 直近の失敗の詳細メッセージ。バックグラウンド経由の失敗（FR-17・FR-18）はViewModelを経由しないため、詳細をここに残してSCR-02のフォールバックバナーで表示する。成功時は `nil` にクリアする |
+| `lastErrorDetail` | String | **Yes** | 直近の失敗の詳細メッセージ。バックグラウンド経由の失敗（FR-17・FR-18）はViewModelを経由しないため、詳細をここに残してSCR-02のエラーの案内で表示する。成功時は `nil` にクリアする |
 
 ### Transcriptionエンティティ
 
@@ -436,9 +436,8 @@ iOSアプリのため `.env` ファイルは使用しない。シークレット
 
 | キー | 値 | 設定タイミング |
 |---|---|---|
-| `NSMicrophoneUsageDescription` | 「マイクを使用して会議を録音します」 | Xcodeプロジェクト作成時 |
+| `NSMicrophoneUsageDescription` | 「会議の録音にマイクを使用します。」 | Xcodeプロジェクト作成時 |
 | `UIBackgroundModes` | `audio` | Xcode Signing & Capabilities で設定 |
-| `CFBundleURLSchemes` | `mpmm` | Xcode Info タブで設定 |
 | `NSSupportsLiveActivities` | `true` | Xcode Info タブで設定（FR-19） |
 
 ### UserDefaults（非シークレット設定）

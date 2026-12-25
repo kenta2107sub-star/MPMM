@@ -51,6 +51,10 @@ struct RecordingView: View {
                         // 赤は「停止して保存」だけに使う。破棄は必ず確かめる。
                         Button("破棄") { showDiscard = true }
                             .foregroundStyle(MPMMTheme.textSecondary)
+                    } else if isFinished {
+                        // 確認を閉じる動きと重なってアラートや画面の終了が出なくても、自分で閉じられるようにする。
+                        Button("閉じる") { dismiss() }
+                            .foregroundStyle(MPMMTheme.textSecondary)
                     }
                 }
             }
@@ -169,9 +173,12 @@ struct RecordingView: View {
         }
     }
 
+    // 録音が終わり、この画面ですることが残っていない。
+    private var isFinished: Bool { viewModel.error != nil || viewModel.shouldDismissAfterExternalStop }
+
     private var stateText: String {
         if viewModel.isRecording { return "録音中" }
-        if viewModel.shouldShowMethodSheet || viewModel.error != nil { return "録音を終了しました" }
+        if viewModel.shouldShowMethodSheet || isFinished { return "録音を終了しました" }
         return viewModel.elapsedSeconds > 0 ? "保存しています" : "準備しています"
     }
 

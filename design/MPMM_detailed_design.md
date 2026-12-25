@@ -29,12 +29,12 @@ Xcode の Core Data Editor で以下の通り設定する。NSManagedObject サ�
 | 属性名 | Core Data 型 | Optional | デフォルト値 | 説明 |
 |---|---|---|---|---|
 | `id` | UUID | No | なし（コードで UUID() を付与） | 主キー |
-| `title` | String | No | なし | 「録音 yyyy/MM/dd HH:mm」形式 |
+| `title` | String | No | なし | 「yyyy/MM/dd HH:mm」形式 |
 | `filePath` | String | No | なし | Documents/recordings/{UUID}.m4a の絶対パス |
 | `duration` | Double | No | `0.0` | 録音時間（秒）。停止後に更新 |
 | `createdAt` | Date | No | なし（コードで Date() を付与） | 録音開始日時 |
 | `status` | String | No | `"idle"` | RecordingStatus の rawValue |
-| `lastErrorDetail` | String | **Yes** | なし | 直近の失敗の詳細メッセージ（HTTPステータスコード等）。バックグラウンド経由の失敗（FR-17クラウド文字起こし・FR-18自動要約）はViewModelを経由しないため、詳細をここに残して `RecordingDetailView` のフォールバックバナーで表示する。成功時・エラー以外の状態遷移時は `nil` にクリアする（コードレビュー🟡1対応・2026-08-25追加） |
+| `lastErrorDetail` | String | **Yes** | なし | 直近の失敗の詳細メッセージ（HTTPステータスコード等）。バックグラウンド経由の失敗（FR-17クラウド文字起こし・FR-18自動要約）はViewModelを経由しないため、詳細をここに残して `RecordingDetailView` のエラーの案内で表示する。成功時・エラー以外の状態遷移時は `nil` にクリアする（コードレビュー🟡1対応・2026-08-25追加） |
 
 #### Transcription エンティティ
 
@@ -704,7 +704,7 @@ TranscriptionEstimator.recordOnDeviceSample(durationSeconds: recording.duration,
 - **起動時に孤立した一時ファイルを掃除する（コードレビュー🟡4対応）**：転送完了イベントが二度と届かなかった場合、`PendingUploads` 内のファイルが残り続ける（`pendingFileURLs` はプロセスをまたいで永続化されないため、精密な削除ができない）。作成から1時間以上経過したファイルを孤立とみなして削除する `cleanupOrphanedPendingUploads()` を用意し、アプリ起動時に呼び出す（4-2節参照）
 - **録音を削除したら送信を取り消す（FR-12・2026-12-24追加）**：送信はOSに預けてあり、録音を消しても止まらない。`cancelOrphanedUploads(context:)` が、録音がもう無く、まだ送り終えていないタスクを `cancel()` する。削除の成功後と起動時に呼ぶ。IDを指定して止める形にしないのは、削除の直後にアプリが終了した場合も、起動時に同じ処理で拾えるようにするため。送り終えたかどうかは `countOfBytesSent` と `countOfBytesExpectedToSend` で判断する。録音の有無を読めなかったときは取り消さない。取り消しでも `urlSession(_:task:didCompleteWithError:)` が呼ばれるため、送信用ファイルと対応表の片付けは既存の処理が行う
 - **`context` をプロパティとして保持しない（コードレビュー🟡2対応）**：以前は `transcribe()` で受け取った `context` をプロパティに保存し、デリゲートコールバック側で使い回していた。書き換え可能な共有状態となり設計上の罠になるため廃止し、`handleSuccess`/`handleFailure` では `PersistenceController.shared.viewContext` を直接参照する
-- **失敗時は `Recording.lastErrorDetail` に詳細を残す（コードレビュー🟡1対応）**：クラウド文字起こしはViewModelを経由しないため、失敗の詳細（HTTPステータスコード等）が画面に出せなかった。`updateStatus(_:detail:recordingId:context:)` で詳細を保存し、`RecordingDetailView` のフォールバックバナーに表示する
+- **失敗時は `Recording.lastErrorDetail` に詳細を残す（コードレビュー🟡1対応）**：クラウド文字起こしはViewModelを経由しないため、失敗の詳細（HTTPステータスコード等）が画面に出せなかった。`updateStatus(_:detail:recordingId:context:)` で詳細を保存し、`RecordingDetailView` のエラーの案内に表示する
 
 ```swift
 import Foundation
@@ -2172,7 +2172,10 @@ let shown = recordings.filter { $0.matchesName(searchText) }
 let title = RecordingDates.section(for: recording.createdAt ?? now, now: now)
 
 // 録音ボタンは行に重ねず、下に場所を取る。検索中は出さない
-.safeAreaInset(edge: .bottom, spacing: 0) { if !isSearching { recordButton } }
+.safeAreaInset(edge: .bottom, spacing: 0) { if !isSearching || recordings.isEmpty { recordButton } }
+
+// 詳細への遷移は行の外に置く。名前の変更や日付の変わり目で行が動いても、開いている詳細を閉じない
+.navigationDestination(for: Recording.self) { RecordingDetailView(recording: $0, onDelete: …) }
 
 // 削除処理（FR-12）
 private func delete(_ recording: Recording) {

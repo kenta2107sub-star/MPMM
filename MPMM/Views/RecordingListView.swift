@@ -32,7 +32,7 @@ struct RecordingListView: View {
             }
             // 行に重ねず、下端に場所を取る。行を押すつもりで録音が始まるのを防ぐ。
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !isSearching {
+                if !isSearching || recordings.isEmpty {
                     recordButton
                         .padding(.top, 24)
                         .padding(.bottom, 10)
@@ -46,6 +46,14 @@ struct RecordingListView: View {
                             .ignoresSafeArea()
                         }
                 }
+            }
+            // 検索中に最後の録音を消すと検索欄ごと消えるため、検索を終える。
+            .onChange(of: recordings.isEmpty) { _, isEmpty in
+                if isEmpty { isSearching = false; searchText = "" }
+            }
+            // 行の外に置く。名前の変更や日付の変わり目で行が動いても、開いている詳細を閉じない。
+            .navigationDestination(for: Recording.self) { recording in
+                RecordingDetailView(recording: recording, onDelete: { delete(recording) })
             }
             // 開いたまま日をまたいでも、「今日」「昨日」を正しく出す。
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in now = Date() }
@@ -152,9 +160,7 @@ struct RecordingListView: View {
     }
 
     private func row(_ recording: Recording) -> some View {
-        NavigationLink {
-            RecordingDetailView(recording: recording, onDelete: { delete(recording) })
-        } label: {
+        NavigationLink(value: recording) {
             RecordingRowView(recording: recording, now: now)
         }
         .listRowBackground(MPMMTheme.background)
