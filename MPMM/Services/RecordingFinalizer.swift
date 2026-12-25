@@ -7,14 +7,24 @@ import AVFoundation
 // 名前は初めから.m4aのままなので、DBのfilePathや削除（FR-12）の処理は形式を意識しなくてよい。
 
 enum RecordingFinalizer {
+    static var workingDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("RecordingFinalizer", isDirectory: true)
+    }
+
+    // NF-02・FR-12：変換の途中で終了すると、音声の写しが一時フォルダに残る。
+    // 進行中の変換を消さないよう、新しい録音を受け付ける前（MPMMApp.init）に呼ぶ。
+    static func removeLeftovers() {
+        try? FileManager.default.removeItem(at: workingDirectory)
+    }
+
     // 変換できなかった場合は元のファイルを残し、次回起動時のfinalizeAllでやり直す。
     static func finalize(
         _ url: URL,
         convert: (URL, URL) async throws -> Void = Self.remux
     ) async {
-        guard isADTS(url) else { return }
+        guard isADTS(url), !isPendingDeletion(url) else { return }
         let manager = FileManager.default
-        let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = workingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? manager.removeItem(at: folder) }
         do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -48,8 +58,15 @@ enum RecordingFinalizer {
     // 確認しないと、変換中に削除された音声が元に戻る。
     @MainActor
     private static func replace(_ url: URL, with output: URL) throws {
-        guard isADTS(url) else { return }
+        guard isADTS(url), !isPendingDeletion(url) else { return }
         _ = try FileManager.default.replaceItemAt(url, withItemAt: output)
+    }
+
+    // FR-12：削除のやり直しは、記録したファイルと同じものだけを消す。入れ替えると別のファイルになり、消えずに残る。
+    private static func isPendingDeletion(_ url: URL) -> Bool {
+        guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { return false }
+        let marker = PendingRecordingDeletions(recordingsDirectory: url.deletingLastPathComponent()).markerURL(for: id)
+        return FileManager.default.fileExists(atPath: marker.path)
     }
 
     private static func isADTS(_ url: URL) -> Bool {

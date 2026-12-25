@@ -407,6 +407,34 @@ final class RecordingRecoveryServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testFinalize_leavesAudioWaitingForDeletion() async throws {
+        // FR-12：入れ替えると、削除のやり直しで別のファイルとみなされ、消えずに残る。
+        let url = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try writeADTS(to: url, seconds: 1)
+        XCTAssertNotNil(try pendingDeletions.prepare(for: url.path))
+        let before = try Data(contentsOf: url)
+
+        await RecordingFinalizer.finalize(url)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+
+        pendingDeletions.recover(in: context)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testFinalize_leavesNoCopyInTemporaryDirectory() async throws {
+        // NF-02・FR-12
+        let url = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try writeADTS(to: url, seconds: 1)
+        await RecordingFinalizer.finalize(url)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: RecordingFinalizer.workingDirectory.path), [])
+
+        let left = RecordingFinalizer.workingDirectory.appendingPathComponent("left", isDirectory: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        try Data([1]).write(to: left.appendingPathComponent("source.aac"))
+        RecordingFinalizer.removeLeftovers()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: RecordingFinalizer.workingDirectory.path))
+    }
+
     func testFinalizeAll_skipsAudioBeingRecorded() async throws {
         // FR-15：起動時の処理の間に、新しい録音が始まっている場合がある。
         let left = recordingsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
