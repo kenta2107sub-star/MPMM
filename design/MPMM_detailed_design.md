@@ -658,8 +658,8 @@ class TranscriptionService: ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
-            partialTranscripts.set(false, for: recordingId)
             try context.save()
+            partialTranscripts.set(false, for: recordingId)
             return true
         }
     }
@@ -702,7 +702,7 @@ TranscriptionEstimator.recordOnDeviceSample(durationSeconds: recording.duration,
 - **起動時に孤立した一時ファイルを掃除する（コードレビュー🟡4対応）**：転送完了イベントが二度と届かなかった場合、`PendingUploads` 内のファイルが残り続ける（`pendingFileURLs` はプロセスをまたいで永続化されないため、精密な削除ができない）。作成から1時間以上経過したファイルを孤立とみなして削除する `cleanupOrphanedPendingUploads()` を用意し、アプリ起動時に呼び出す（4-2節参照）
 - **録音を削除したら送信を取り消す（FR-12・2026-12-24追加）**：送信はOSに預けてあり、録音を消しても止まらない。`cancelOrphanedUploads(context:)` が、録音がもう無く、まだ送り終えていないタスクを `cancel()` する。削除の成功後と起動時に呼ぶ。IDを指定して止める形にしないのは、削除の直後にアプリが終了した場合も、起動時に同じ処理で拾えるようにするため。送り終えたかどうかは `countOfBytesSent` と `countOfBytesExpectedToSend` で判断する。録音の有無を読めなかったときは取り消さない。取り消しでも `urlSession(_:task:didCompleteWithError:)` が呼ばれるため、送信用ファイルと対応表の片付けは既存の処理が行う
 - **`context` をプロパティとして保持しない（コードレビュー🟡2対応）**：以前は `transcribe()` で受け取った `context` をプロパティに保存し、デリゲートコールバック側で使い回していた。書き換え可能な共有状態となり設計上の罠になるため廃止し、`handleSuccess`/`handleFailure` では `PersistenceController.shared.viewContext` を直接参照する
-- **途中で切れた返事は、受け取った分を保存して印を付ける（FR-17・2026-12-27追加）**：`GeminiResponse.wasCutOff`（`finishReason` が `STOP` 以外）なら、`handleSuccess` が文章と一緒に `PartialTranscriptStore` へ印を付ける。Core Dataの形を変えないため、印は `UserDefaults`（`partialTranscripts`）に置く。最後まで届いたとき（オンデバイスの `TranscriptionService.saveResult` も含む）は印を消す
+- **途中で切れた返事は、受け取った分を保存して印を付ける（FR-17・2026-12-27追加）**：`GeminiResponse.wasCutOff`（`finishReason` が `STOP` 以外）なら、`handleSuccess` が文章と一緒に `PartialTranscriptStore` へ印を付ける。Core Dataの形を変えないため、印は `UserDefaults`（`partialTranscripts`）に置く。最後まで届いたとき（オンデバイスの `TranscriptionService.saveResult` も含む）は印を消す。印は保存の前に付け、保存できてから消す。保存に失敗しても、欠けた文章が完成品に見えないようにするため。やり直しも途中で切れたら、今の文章が編集済みか、新しい文章より短くないときは、今の文章を残す
 - **文字起こしの失敗は `Recording.failTranscription(_:in:)` で記録する（2026-12-27追加）**：文章がまだなければ `error`、すでにあれば `transcribed` に戻す。やり直しの失敗で `error` にすると、要約の失敗と見分けられず、要約タブに「要約できませんでした」と出るため。オンデバイスとクラウドの両方が使う
 - **失敗時は `Recording.lastErrorDetail` に詳細を残す（コードレビュー🟡1対応）**：クラウド文字起こしはViewModelを経由しないため、失敗の詳細（HTTPステータスコード等）が画面に出せなかった。`updateStatus(_:detail:recordingId:context:)` で詳細を保存し、`RecordingDetailView` のエラーの案内に表示する
 
@@ -962,7 +962,15 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         let context = PersistenceController.shared.viewContext
         await context.perform {
             guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return }
-            if let existing = Transcription.fetch(for: recordingId, context: context) {
+            let existing = Transcription.fetch(for: recordingId, context: context)
+            // やり直しも途中で切れたら、長い方を残す。手で直した文章は、短くても置き換えない
+            if wasCutOff, let existing, let current = existing.text, !current.isEmpty,
+               existing.isEdited || text.count <= current.count {
+                recording.failTranscription("やり直しも途中で切れました。オンデバイスも選べます。", in: context)
+                try? context.save()
+                return
+            }
+            if let existing {
                 existing.text = text
                 existing.isEdited = false
                 existing.createdAt = Date()
@@ -976,9 +984,11 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
-            // 保存で画面と自動要約が動く前に、印を付け終える
-            PartialTranscriptStore(defaults: self.defaults).set(wasCutOff, for: recordingId)
-            try? context.save()
+            // 印は保存の前に付け、保存できてから消す
+            let partialTranscripts = PartialTranscriptStore(defaults: self.defaults)
+            if wasCutOff { partialTranscripts.set(true, for: recordingId) }
+            guard (try? context.save()) != nil else { return }
+            if !wasCutOff { partialTranscripts.set(false, for: recordingId) }
         }
 
         // 前面にあるか・自動要約が有効かは呼び出し先で確かめる（2-6-1節）

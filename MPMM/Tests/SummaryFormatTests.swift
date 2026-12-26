@@ -180,6 +180,11 @@ private final class ScriptedReplyProtocol: URLProtocol {
     }
 }
 
+// 空き容量の不足などで、保存だけが失敗する状況。
+private final class UnsavableContext: NSManagedObjectContext {
+    override func save() throws { throw CocoaError(.persistentStoreSave) }
+}
+
 // FR-05・FR-17：Geminiの返事が途中で切れたとき（finishReasonがSTOP以外）。
 @MainActor
 final class CutOffReplyTests: XCTestCase {
@@ -266,18 +271,19 @@ final class CutOffReplyTests: XCTestCase {
         return viewModel
     }
 
-    private func transcribe(_ recording: Recording, reply: (status: Int, body: String)) async throws {
+    private func transcribe(
+        _ recording: Recording, reply: (status: Int, body: String), savingTo target: NSManagedObjectContext? = nil
+    ) async throws {
         ScriptedReplyProtocol.replies = [reply]
         recording.status = RecordingStatus.transcribing.rawValue
         try context.save()
         let file = directory.appendingPathComponent(UUID().uuidString)
         try Data([1, 2, 3]).write(to: file)
-        let service = CloudTranscriptionService(testConfiguration: configuration, defaults: defaults, testContext: context)
+        let service = CloudTranscriptionService(testConfiguration: configuration, defaults: defaults, testContext: target ?? context)
         service.startUpload(of: file, recordingId: try XCTUnwrap(recording.id), apiKey: "test")
-        for _ in 0..<100 where recording.statusEnum == .transcribing {
-            try await Task.sleep(nanoseconds: 100_000_000)
-        }
-        XCTAssertNotEqual(recording.statusEnum, .transcribing)
+        func isPending() -> Bool { defaults.dictionary(forKey: "cloudTranscriptionPendingTasks")?.isEmpty == false }
+        for _ in 0..<100 where isPending() { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertFalse(isPending())
     }
 
     // MARK: - 要約
@@ -361,6 +367,54 @@ final class CutOffReplyTests: XCTestCase {
             XCTAssertEqual(first.statusEnum, .error)
             XCTAssertFalse(partial.contains(first.id))
         }
+    }
+
+    func testCloudTranscription_redoCutOffAgain_keepsLongerOrEditedText() async throws {
+        let current = "途中までの長い文章"
+        for (text, isEdited, expected) in [
+            ("短い", false, current), ("途中までの長い文章の続き", false, "途中までの長い文章の続き"), ("途中までの長い文章の続き", true, current)
+        ] {
+            let recording = try makeRecording(.transcribed, transcript: current), id = try XCTUnwrap(recording.id)
+            Transcription.fetch(for: id, context: context)?.isEdited = isEdited
+            partial.set(true, for: id)
+            try await transcribe(recording, reply: reply(text, "MAX_TOKENS"))
+            XCTAssertEqual(self.text(of: recording), expected)
+            XCTAssertEqual(Transcription.fetch(for: id, context: context)?.isEdited, isEdited)
+            XCTAssertEqual(recording.statusEnum, .transcribed)
+            XCTAssertEqual(recording.lastErrorDetail?.contains("やり直しも途中で切れました"), expected == current ? true : nil)
+            XCTAssertTrue(partial.contains(id))
+        }
+    }
+
+    func testRedo_keepsMarkWhenTextCannotBeSaved() async throws {
+        // 印だけが消えると、欠けた文章が完成品に見え、自動でも要約される。
+        let unsavable = UnsavableContext(concurrencyType: .mainQueueConcurrencyType)
+        unsavable.persistentStoreCoordinator = context.persistentStoreCoordinator
+        let recording = try makeRecording(.transcribing, transcript: "途中まで"), id = try XCTUnwrap(recording.id)
+        partial.set(true, for: id)
+
+        try await transcribe(recording, reply: reply("最後まで"), savingTo: unsavable)
+        XCTAssertTrue(partial.contains(id))
+
+        partial.set(true, for: id)
+        do {
+            _ = try await TranscriptionService.saveResult("最後まで", for: recording.objectID, context: unsavable, partialTranscripts: partial)
+            XCTFail("保存の失敗を伝えていない")
+        } catch is CocoaError {}
+        XCTAssertTrue(partial.contains(id))
+    }
+
+    func testRedo_clearsEarlierSummaryError() async throws {
+        // 残すと、やり直しの後も要約タブに「要約できませんでした」と出続ける。
+        let id = try XCTUnwrap(makeRecording(.transcribed, transcript: "途中まで").id)
+        let viewModel = RecordingDetailViewModel(
+            transcribeOnDevice: { _, _ in }, autoSummarize: { _ in },
+            summarize: { _, _ in throw SummarizationError.truncated }
+        )
+        await viewModel.startSummarization(recordingId: id, context: context)
+        XCTAssertEqual(viewModel.summaryError, .truncated)
+        await viewModel.startTranscription(method: .onDevice, recordingId: id, context: context)
+        XCTAssertNil(viewModel.summaryError)
     }
 
     func testOnDeviceRedo_clearsMarkOnlyWhenTextIsSaved() async throws {

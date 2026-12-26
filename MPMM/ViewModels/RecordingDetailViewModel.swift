@@ -110,6 +110,7 @@ class RecordingDetailViewModel: ObservableObject {
     // MARK: - 文字起こし（FR-04 / FR-17）
     func startTranscription(method: TranscriptionMethod, recordingId: UUID, context: NSManagedObjectContext) async {
         transcriptionError = nil
+        summaryError = nil  // 前の文章の要約の失敗。残すと、やり直しの後も要約タブに出続ける。
         isTranscribing = true
         do {
             switch method {

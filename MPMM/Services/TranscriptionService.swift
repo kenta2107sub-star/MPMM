@@ -169,8 +169,8 @@ class TranscriptionService: ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
-            partialTranscripts.set(false, for: recordingId)
             try context.save()
+            partialTranscripts.set(false, for: recordingId)
             return true
         }
     }

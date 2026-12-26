@@ -353,7 +353,16 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         let context = testContext ?? PersistenceController.shared.viewContext
         let saved = context.performAndWait {
             guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return false }
-            if let existing = Transcription.fetch(for: recordingId, context: context) {
+            let existing = Transcription.fetch(for: recordingId, context: context)
+            let partialTranscripts = PartialTranscriptStore(defaults: self.defaults)
+            // やり直しも途中で切れたら、長い方を残す。手で直した文章は、短くても置き換えない。
+            if wasCutOff, let existing, let current = existing.text, !current.isEmpty,
+               existing.isEdited || text.count <= current.count {
+                recording.failTranscription("やり直しも途中で切れました。オンデバイスも選べます。", in: context)
+                do { try context.save() } catch { print("[FR-17] Failed to save transcription status") }
+                return false
+            }
+            if let existing {
                 existing.text = text
                 existing.isEdited = false
                 existing.createdAt = Date()
@@ -367,10 +376,11 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
-            // 保存で画面と自動要約が動く前に、途中までの印を付け終える。
-            PartialTranscriptStore(defaults: self.defaults).set(wasCutOff, for: recordingId)
+            // 印は保存の前に付け、保存できてから消す。途中で失敗しても、欠けた文章が完成品に見えないようにする。
+            if wasCutOff { partialTranscripts.set(true, for: recordingId) }
             do {
                 try context.save()
+                if !wasCutOff { partialTranscripts.set(false, for: recordingId) }
                 return true
             } catch {
                 print("[FR-17] Failed to save transcription result")

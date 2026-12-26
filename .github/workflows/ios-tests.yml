@@ -36,11 +36,23 @@ jobs:
         with:
           persist-credentials: false
 
+      # 起動したばかりのMacでは、シミュレーターが1台も見つからないことがある（2026-12-27に2回）。
+      # 5分待っても見つからなければ、そのまま進めて xcodebuild に理由を出させる。
+      - name: Wait for the simulator
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          for _ in $(seq 1 30); do
+            if xcrun simctl list devices available | awk '/^-- /{on=($0=="-- iOS 18.5 --")} on' | grep -F 'iPhone 16 ('; then exit 0; fi
+            sleep 10
+          done
+          xcrun simctl list runtimes
+
       - name: Run tests
         run: |
           xcodebuild test \
             -project Xcode/MPMM.xcodeproj -scheme MPMM -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' -destination-timeout 300 \
             -onlyUsePackageVersionsFromResolvedFile \
             -parallel-testing-enabled NO \
             CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO \
