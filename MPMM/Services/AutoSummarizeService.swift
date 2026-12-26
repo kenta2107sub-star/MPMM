@@ -16,6 +16,7 @@ enum AutoSummarizeService {
 
     static func summarizePendingTranscriptions(
         context: NSManagedObjectContext,
+        partialTranscripts: PartialTranscriptStore = .init(),
         canStart: @MainActor () -> Bool = {
             didFinishLaunchRecovery && UIApplication.shared.applicationState == .active
         },

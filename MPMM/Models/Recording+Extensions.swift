@@ -273,6 +273,33 @@ struct PendingRecordingDeletions {
     }
 }
 
+// MARK: - 途中までの文字起こしの印（FR-17）
+//
+// Geminiの返事が途中で切れた録音のID。Core Dataの形は変えず、SummaryFormatStoreと同じくUserDefaultsに置く。
+
+struct PartialTranscriptStore {
+    private static let key = "partialTranscripts"
+    var defaults = UserDefaults.standard
+
+    private var ids: Set<String> { Set(defaults.stringArray(forKey: Self.key) ?? []) }
+
+    func contains(_ recordingId: UUID?) -> Bool {
+        recordingId.map { ids.contains($0.uuidString) } ?? false
+    }
+
+    func set(_ isPartial: Bool, for recordingId: UUID) {
+        guard contains(recordingId) != isPartial else { return }
+        defaults.set(Array(ids.symmetricDifference([recordingId.uuidString])), forKey: Self.key)
+    }
+
+    // 録音を読み取れなかったときは、残っている録音の印まで消さないよう何もしない。
+    func removeDeletedRecordings(context: NSManagedObjectContext) {
+        guard !ids.isEmpty,
+              let recordings = try? context.fetch(NSFetchRequest<Recording>(entityName: "Recording")) else { return }
+        defaults.set(Array(ids.intersection(recordings.compactMap { $0.id?.uuidString })), forKey: Self.key)
+    }
+}
+
 // MARK: - Transcription / Summary フェッチ用ヘルパー
 
 extension Transcription {

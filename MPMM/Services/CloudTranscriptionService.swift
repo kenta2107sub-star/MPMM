@@ -37,6 +37,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
 
     private let testConfiguration: URLSessionConfiguration?
     private let defaults: UserDefaults
+    private let testContext: NSManagedObjectContext?
 
     private lazy var session: URLSession = {
         let config = testConfiguration
@@ -63,10 +64,12 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // これを防ぐため、taskを開始した時点でこのマッピングも永続化し、reattachSession()で読み戻す。
     private static let pendingTasksDefaultsKey = "cloudTranscriptionPendingTasks"
 
-    // アプリではsharedだけを使う。引数は、テストが本物の通信と設定に触れないためのもの。
-    init(testConfiguration: URLSessionConfiguration? = nil, defaults: UserDefaults = .standard) {
+    // アプリではsharedだけを使う。引数は、テストが本物の通信・設定・保存先に触れないためのもの。
+    init(testConfiguration: URLSessionConfiguration? = nil, defaults: UserDefaults = .standard,
+         testContext: NSManagedObjectContext? = nil) {
         self.testConfiguration = testConfiguration
         self.defaults = defaults
+        self.testContext = testContext
         super.init()
     }
 
@@ -343,7 +346,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         // 単一のcontextしか使わないアプリのため、シングルトンのcontextプロパティで
         // 呼び出し間を跨いで受け渡すのではなく、都度PersistenceController.sharedを直接参照する
         // （コードレビュー🟡2対応：複数コンテキストが同時に走った場合の設計上の罠を解消）
-        let context = PersistenceController.shared.viewContext
+        let context = testContext ?? PersistenceController.shared.viewContext
         let saved = context.performAndWait {
             guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return false }
             if let existing = Transcription.fetch(for: recordingId, context: context) {
@@ -377,7 +380,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     }
 
     private func handleFailure(recordingId: UUID, detail: String) {
-        let context = PersistenceController.shared.viewContext
+        let context = testContext ?? PersistenceController.shared.viewContext
         updateStatus(.error, detail: detail, recordingId: recordingId, context: context)
     }
 }

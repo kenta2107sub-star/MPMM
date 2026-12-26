@@ -160,3 +160,238 @@ final class SummaryFormatTests: XCTestCase {
         XCTAssertEqual(recording.lastErrorDetail, "要約に失敗しました（エラーコード: 503）。もう一度試してください。")
     }
 }
+
+// 決めておいた返事を、順番に返す。通信はしない。
+private final class ScriptedReplyProtocol: URLProtocol {
+    static var replies: [(status: Int, body: String)] = []
+    static var sent = 0
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        Self.sent += 1
+        let reply = Self.replies.isEmpty ? (status: 500, body: "") : Self.replies.removeFirst()
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: nil, headerFields: nil) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+// FR-05・FR-17：Geminiの返事が途中で切れたとき（finishReasonがSTOP以外）。
+@MainActor
+final class CutOffReplyTests: XCTestCase {
+    private let suite = "CutOffReplyTests"
+    private var persistence: PersistenceController!
+    private var defaults: UserDefaults!
+    private var directory: URL!
+    private var context: NSManagedObjectContext { persistence.viewContext }
+    private var partial: PartialTranscriptStore { PartialTranscriptStore(defaults: defaults) }
+
+    private var configuration: URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ScriptedReplyProtocol.self]
+        return configuration
+    }
+
+    override func setUp() async throws {
+        persistence = PersistenceController(inMemory: true)
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        ScriptedReplyProtocol.replies = []
+        ScriptedReplyProtocol.sent = 0
+        // 文字起こしの保存後に、本物の要約（FR-18）を始めない。
+        let original = UserDefaults.standard.object(forKey: "autoSummarize")
+        addTeardownBlock { UserDefaults.standard.set(original, forKey: "autoSummarize") }
+        UserDefaults.standard.set(false, forKey: "autoSummarize")
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
+        try FileManager.default.removeItem(at: directory)
+        persistence = nil
+    }
+
+    // 使用量は、本物の合計（FR-10）に足されないよう入れない。
+    private func reply(_ text: String, _ finishReason: String? = "STOP") -> (status: Int, body: String) {
+        let reason = finishReason.map { #","finishReason":"\#($0)""# } ?? ""
+        return (200, #"{"candidates":[{"content":{"parts":[{"text":"\#(text)"}]}\#(reason)}]}"#)
+    }
+
+    private func makeRecording(_ status: RecordingStatus, transcript: String? = nil, summary: String? = nil) throws -> Recording {
+        let recording = Recording(context: context)
+        recording.id = UUID()
+        recording.createdAt = Date()
+        recording.status = status.rawValue
+        if let transcript {
+            let saved = Transcription(context: context)
+            saved.id = UUID()
+            saved.recordingId = recording.id
+            saved.text = transcript
+        }
+        if let summary {
+            let saved = Summary(context: context)
+            saved.id = UUID()
+            saved.recordingId = recording.id
+            saved.text = summary
+        }
+        try context.save()
+        return recording
+    }
+
+    private func text(of recording: Recording) -> String? {
+        recording.id.flatMap { Transcription.fetch(for: $0, context: context)?.text }
+    }
+
+    private func summaryText(of recording: Recording) -> String? {
+        recording.id.flatMap { Summary.fetch(for: $0, context: context)?.text }
+    }
+
+    // 詳細画面から要約したときと同じ流れ。通信だけを差し替える。
+    private func summarize(_ recording: Recording, replies: [(status: Int, body: String)]) async throws -> RecordingDetailViewModel {
+        ScriptedReplyProtocol.replies = replies
+        ScriptedReplyProtocol.sent = 0
+        let session = URLSession(configuration: configuration)
+        let formats = SummaryFormatStore(defaults: defaults)
+        let viewModel = RecordingDetailViewModel(summarize: { id, context in
+            try await SummarizationService.shared.summarize(recordingId: id, context: context, formats: formats) {
+                try await SummarizationService.shared.callGemini(prompt: $0, apiKey: "test", session: session)
+            }
+        })
+        await viewModel.startSummarization(recordingId: try XCTUnwrap(recording.id), context: context)
+        return viewModel
+    }
+
+    private func transcribe(_ recording: Recording, reply: (status: Int, body: String)) async throws {
+        ScriptedReplyProtocol.replies = [reply]
+        recording.status = RecordingStatus.transcribing.rawValue
+        try context.save()
+        let file = directory.appendingPathComponent(UUID().uuidString)
+        try Data([1, 2, 3]).write(to: file)
+        let service = CloudTranscriptionService(testConfiguration: configuration, defaults: defaults, testContext: context)
+        service.startUpload(of: file, recordingId: try XCTUnwrap(recording.id), apiKey: "test")
+        for _ in 0..<100 where recording.statusEnum == .transcribing {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertNotEqual(recording.statusEnum, .transcribing)
+    }
+
+    // MARK: - 要約
+
+    func testSummary_finishedReply_isSaved() async throws {
+        // 終わった理由が書かれていない返事は、これまでどおり完成として扱う。
+        for reason in ["STOP", nil] {
+            let recording = try makeRecording(.transcribed, transcript: "文字起こし")
+            let viewModel = try await summarize(recording, replies: [reply("新しい要約", reason)])
+            XCTAssertNil(viewModel.summaryError)
+            XCTAssertEqual(summaryText(of: recording), "新しい要約")
+            XCTAssertEqual(recording.statusEnum, .summarized)
+        }
+    }
+
+    func testSummary_cutOffReply_keepsCurrentSummary() async throws {
+        for reason in ["MAX_TOKENS", "RECITATION", "SOMETHING_NEW"] {
+            let recording = try makeRecording(.summarized, transcript: "文字起こし", summary: "今の要約")
+            _ = try await summarize(recording, replies: [reply("途中までの要", reason)])
+            XCTAssertEqual(summaryText(of: recording), "今の要約", reason)
+            XCTAssertEqual(recording.statusEnum, .summarized, reason)
+            XCTAssertEqual(recording.lastErrorDetail?.contains("途中で切れた"), true, reason)
+        }
+    }
+
+    func testSplitSummary_cutOffPart_stopsSendingAndSavesNothing() async throws {
+        let recording = try makeRecording(.transcribed, transcript: String(repeating: "あ", count: 70_000))
+        let viewModel = try await summarize(
+            recording, replies: [reply("部分1"), reply("部分", "MAX_TOKENS"), reply("部分3"), reply("まとめ")]
+        )
+        XCTAssertEqual(ScriptedReplyProtocol.sent, 2)
+        XCTAssertNil(summaryText(of: recording))
+        XCTAssertEqual(recording.statusEnum, .error)
+        XCTAssertEqual(viewModel.summaryError?.message.contains("途中で切れた"), true)
+        XCTAssertEqual(viewModel.summaryError?.canRetry, true)
+    }
+
+    // MARK: - クラウド文字起こし
+
+    func testCloudTranscription_cutOffReply_savesPartWithoutAutoSummary() async throws {
+        let recording = try makeRecording(.idle)
+        try await transcribe(recording, reply: reply("途中までの文章", "MAX_TOKENS"))
+        XCTAssertEqual(text(of: recording), "途中までの文章")
+        XCTAssertEqual(recording.statusEnum, .transcribed)
+        XCTAssertTrue(partial.contains(recording.id))
+
+        // 途中までの文章に、知らないうちに要約の料金をかけない。
+        let complete = try makeRecording(.transcribed, transcript: "最後までの文章")
+        UserDefaults.standard.set(true, forKey: "autoSummarize")
+        var requested: [UUID?] = []
+        await AutoSummarizeService.summarizePendingTranscriptions(
+            context: context, partialTranscripts: partial, canStart: { true }
+        ) { id, _ in requested.append(id) }
+        XCTAssertEqual(requested, [complete.id])
+    }
+
+    func testCloudTranscription_completeRedo_replacesPartAndClearsMark() async throws {
+        let recording = try makeRecording(.transcribed, transcript: "途中まで")
+        partial.set(true, for: try XCTUnwrap(recording.id))
+        try await transcribe(recording, reply: reply("最後までの文章"))
+        XCTAssertEqual(text(of: recording), "最後までの文章")
+        XCTAssertEqual(recording.statusEnum, .transcribed)
+        XCTAssertFalse(partial.contains(recording.id))
+    }
+
+    func testCloudTranscription_failedRedo_keepsPart() async throws {
+        let empty = (status: 200, body: #"{"candidates":[{"finishReason":"SAFETY"}]}"#)
+        for (failure, detail) in [((status: 503, body: ""), "503"), (empty, "取得できませんでした")] {
+            let recording = try makeRecording(.transcribed, transcript: "途中まで")
+            partial.set(true, for: try XCTUnwrap(recording.id))
+            try await transcribe(recording, reply: failure)
+            XCTAssertEqual(text(of: recording), "途中まで")
+            // 「エラー」にすると、要約タブに「要約できませんでした」と出てしまう。
+            XCTAssertEqual(recording.statusEnum, .transcribed)
+            XCTAssertEqual(recording.lastErrorDetail?.contains(detail), true)
+            XCTAssertTrue(partial.contains(recording.id))
+
+            let first = try makeRecording(.idle)
+            try await transcribe(first, reply: failure)
+            XCTAssertNil(text(of: first))
+            XCTAssertEqual(first.statusEnum, .error)
+            XCTAssertFalse(partial.contains(first.id))
+        }
+    }
+
+    func testOnDeviceRedo_clearsMarkOnlyWhenTextIsSaved() async throws {
+        let recording = try makeRecording(.transcribing, transcript: "途中まで")
+        partial.set(true, for: try XCTUnwrap(recording.id))
+        _ = try await TranscriptionService.saveResult("", for: recording.objectID, context: context, partialTranscripts: partial)
+        XCTAssertEqual(recording.statusEnum, .transcribed)
+        XCTAssertEqual(text(of: recording), "途中まで")
+        XCTAssertTrue(partial.contains(recording.id))
+
+        _ = try await TranscriptionService.saveResult("最後まで", for: recording.objectID, context: context, partialTranscripts: partial)
+        XCTAssertEqual(text(of: recording), "最後まで")
+        XCTAssertFalse(partial.contains(recording.id))
+    }
+
+    // MARK: - 記録
+
+    func testBlockedReplyWithoutText_stillReportsUsage() throws {
+        // FR-10：文章のない返事にも料金はかかる。
+        let json = #"{"candidates":[{"finishReason":"SAFETY"}],"usageMetadata":{"promptTokenCount":7}}"#
+        let decoded = try JSONDecoder().decode(GeminiResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.usageMetadata?.promptTokenCount, 7)
+        XCTAssertNil(decoded.firstText)
+    }
+
+    func testPartialMark_isForgottenWithRecording() throws {
+        let kept = try XCTUnwrap(makeRecording(.transcribed).id), deleted = UUID()
+        partial.set(true, for: kept)
+        partial.set(true, for: deleted)
+        partial.removeDeletedRecordings(context: context)
+        XCTAssertTrue(partial.contains(kept))
+        XCTAssertFalse(partial.contains(deleted))
+    }
+}

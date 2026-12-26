@@ -140,7 +140,10 @@ class TranscriptionService: ObservableObject {
     }
 
     // FR-04 / FR-12：処理中に削除された録音へ、結果やエラー状態を保存しない。
-    static func saveResult(_ text: String, for recordingObjectID: NSManagedObjectID, context: NSManagedObjectContext) async throws -> Bool {
+    static func saveResult(
+        _ text: String, for recordingObjectID: NSManagedObjectID, context: NSManagedObjectContext,
+        partialTranscripts: PartialTranscriptStore = .init()
+    ) async throws -> Bool {
         try await context.perform {
             let request = NSFetchRequest<Recording>(entityName: "Recording")
             request.predicate = NSPredicate(format: "SELF == %@", recordingObjectID)

@@ -173,7 +173,8 @@ class SummarizationService {
     }
 
     // MARK: - Gemini API 呼び出し
-    private func callGemini(prompt: String, apiKey: String) async throws -> String {
+    // sessionは、テストが本物の通信をしないためのもの。
+    func callGemini(prompt: String, apiKey: String, session: URLSession = .shared) async throws -> String {
         guard let url = URL(string: endpoint) else {
             throw SummarizationError.httpError(0)
         }
@@ -186,7 +187,7 @@ class SummarizationService {
 
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             throw SummarizationError.networkError(error)
         }
