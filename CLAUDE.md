@@ -48,7 +48,7 @@ Swift と録音・Gemini の注意は `.claude/rules/` にあり、該当する�
 
 - 修正は、`claude/` の枝で全テストが成功してから `main` へ入れる
 - GitHub Actions は、アプリ・テスト・Xcode の設定が変わったときだけ動く。文書だけの変更では動かないので、その後に結果を見るときは `ci-wait.sh` にコードのコミットを渡す
-- 「The job was not acquired by Runner」や15分での打ち切りは、GitHub の Mac の空き不足。コードの失敗ではないので、やり直す
+- 「The job was not acquired by Runner」や15分での打ち切りは、GitHub の Mac の空き不足。コードの失敗ではないので、`gh api -X POST repos/{owner}/{repo}/actions/runs/<番号>/rerun` でやり直す（承認は要らない）
 - iPhone で確かめてもらうときは、操作と期待する結果を番号つきで渡す
 
 ## Mac での作業

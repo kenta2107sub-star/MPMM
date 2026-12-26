@@ -50,6 +50,11 @@ except (ValueError, KeyError):
   case "$state" in
     *" completed "*)
       id="${state%% *}"
+      # やり直した直後は、前の回の失敗が返ることがある。少し置いて、本当に終わっているかを見る
+      if [ "${state##* }" != success ]; then
+        sleep 30
+        get "actions/runs/$id" | grep -qE '"status": *"completed"' || continue
+      fi
       show_jobs "$id"
       echo "https://github.com/kenta2107sub-star/MPMM/actions/runs/$id"
       [ "${state##* }" = success ] && { echo "結果: 成功"; exit 0; }
