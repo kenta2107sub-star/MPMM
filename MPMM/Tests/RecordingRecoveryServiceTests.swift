@@ -1401,11 +1401,13 @@ final class RecordingInterruptionTests: XCTestCase {
         ])
     }
 
+    // 壊れた音声の長さを読む処理が、GitHubの混んだMacで5秒を超えたことがある。満たせばすぐ抜けるので、長めに待つ。
     private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<250 where !condition() {
+        let deadline = Date().addingTimeInterval(60)
+        while !condition(), Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTAssertTrue(condition(), "5秒以内に条件を満たさなかった")
+        XCTAssertTrue(condition(), "60秒以内に条件を満たさなかった")
     }
 
     private func assertSaved(_ service: StubRecorderService, duration: Double) throws {
