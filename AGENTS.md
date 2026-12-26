@@ -56,7 +56,7 @@ Cloud上のLinuxで行った構造確認や差分確認は、iOS製品のビル�
 - アプリ本体・テストの実ソースは、Xcodeプロジェクトからルートの`MPMM/`を参照する
 - ローカルのビルド要件はREADMEに従い、macOSとXcode 16以上を使用する
 - Gemini APIキーはアプリ内でKeychainへ保存する。`.env`、Cloud環境、ログ、Gitへ値を移さない
-- 旧`.claude/`は移行前フローの参照資料として保持し、削除・改名しない
+- `CLAUDE.md`と`.claude/`はClaude Code用。Codexは変更しない
 
 標準のローカル確認コマンド：
 

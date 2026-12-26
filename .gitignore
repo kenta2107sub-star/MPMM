@@ -1,5 +1,7 @@
-# Claude Code 作業用ファイル（プロジェクト指示・進捗管理）
-CLAUDE.md
+# Claude Code の個人用の設定（CLAUDE.md と .claude/ の残りは Git に入れる）
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/.cc-writes/
 
 # ローカル設定・秘密情報
 .env

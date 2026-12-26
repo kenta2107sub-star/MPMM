@@ -33,7 +33,7 @@ https://github.com/kenta2107sub-star/MPMM
 ```
 
 `AGENTS.md`、`progress.md`、`.codex/`はGit管理する。
-既存の`.claude/`は移行前フローの参照資料として保持し、
+`CLAUDE.md`と`.claude/`はClaude Code用の設定で、
 Codex側から削除、改名、上書きしない。
 
 mainへのPush、PRのマージ、本番相当の外部操作は、

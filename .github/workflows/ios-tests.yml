@@ -9,6 +9,7 @@ on:
       - "MPMM/**"
       - "MPMMWidget/**"
       - "Xcode/**"
+      - "Tools/check/ci-summary.sh"
       - ".github/workflows/ios-tests.yml"
   workflow_dispatch:
 
@@ -47,19 +48,7 @@ jobs:
 
       - name: Summarize results
         if: always()
-        run: |
-          log="$RUNNER_TEMP/test.log"
-          [ -f "$log" ] || { echo "テストの記録がありません" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
-          # 件数の行はまとまりごとに出るため、いちばん多いものを全体とみなす。
-          count=$(sed -nE 's/.*Executed ([0-9]+) tests?,.*/\1/p' "$log" | sort -n | tail -1)
-          {
-            echo "実行したテスト：${count:-0}件"
-            echo '```'
-            grep -E "^Test Case .* failed|\.swift:[0-9]+:.*error:|^xcodebuild: error:" "$log" | sort -u | head -50 || true
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          # 1件も動いていないのに成功と見せない。
-          [ "${count:-0}" -gt 0 ]
+        run: bash Tools/check/ci-summary.sh test "$RUNNER_TEMP/test.log"
 
   # Debugのテストでは見つからない、Releaseだけのビルドエラーを見つける。署名と配布はしない。
   release-build:
@@ -67,6 +56,9 @@ jobs:
     timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,4 +70,9 @@ jobs:
             -project Xcode/MPMM.xcodeproj -scheme MPMM -configuration Release \
             -destination 'generic/platform=iOS' \
             -onlyUsePackageVersionsFromResolvedFile \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Summarize results
+        if: always()
+        run: bash Tools/check/ci-summary.sh build "$RUNNER_TEMP/build.log"
