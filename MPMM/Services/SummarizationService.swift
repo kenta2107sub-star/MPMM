@@ -20,9 +20,11 @@ struct GeminiResponse: Decodable {
             struct Part: Decodable {
                 let text: String
             }
-            let parts: [Part]
+            let parts: [Part]?
         }
-        let content: Content
+        // 途中で止められた返事には、文章がないことがある。
+        let content: Content?
+        let finishReason: String?
     }
     struct UsageMetadata: Decodable {
         let promptTokenCount: Int?
@@ -32,19 +34,26 @@ struct GeminiResponse: Decodable {
         // FR-10：思考トークンは candidatesTokenCount に含まれず、出力の単価で請求される。
         var billedOutputTokens: Int { (candidatesTokenCount ?? 0) + (thoughtsTokenCount ?? 0) }
     }
-    let candidates: [Candidate]
+    let candidates: [Candidate]?  // 送った文章が断られた返事には、候補がない
     let usageMetadata: UsageMetadata?
 
     // 空の本文を「文字起こし済み」「要約済み」として保存しないよう、空文字はnilとして扱う（FR-05・FR-17）。
     var firstText: String? {
-        let text = candidates.first?.content.parts.first?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = candidates?.first?.content?.parts?.first?.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return text?.isEmpty == false ? text : nil
+    }
+
+    // FR-05・FR-17：STOP以外の理由は後から増えることがあるため、名前を並べずに見分ける。
+    var wasCutOff: Bool {
+        guard let reason = candidates?.first?.finishReason else { return false }
+        return reason != "STOP"
     }
 }
 
 // MARK: - エラー定義
 
 enum SummarizationError: Error {
+    case truncated
     case apiKeyMissing
     case emptyTranscription
     case quotaExhausted
@@ -166,6 +175,7 @@ class SummarizationService {
         case .apiKeyMissing: return "Gemini APIキーが未設定です。設定画面で入力してください。"
         case .httpError(let code): return "要約に失敗しました（エラーコード: \(code)）。もう一度試してください。"
         case .parseFailed: return "要約の取得に失敗しました。もう一度試してください。"
+        case .truncated: return SummaryDetailError.truncated.message
         case .emptyTranscription: return "文字起こし結果がありません。先に文字起こしを実行してください。"
         case .quotaExhausted: return "APIのクレジットが不足しています。Google AI Studioで残高を確認してください。"
         case .networkError: return "ネットワーク接続を確認し、もう一度試してください。"
@@ -201,13 +211,14 @@ class SummarizationService {
 
         do {
             let decoded = try JSONDecoder().decode(GeminiResponse.self, from: data)
-            // FR-10：結果が空でも課金されるため、使用量は本文の確認より先に記録する。
+            // FR-10：結果が空でも、途中で切れても課金されるため、使用量は本文の確認より先に記録する。
             if let usage = decoded.usageMetadata {
                 UsageTracker.shared.record(
                     inputTokens: usage.promptTokenCount ?? 0,
                     outputTokens: usage.billedOutputTokens
                 )
             }
+            guard !decoded.wasCutOff else { throw SummarizationError.truncated }
             guard let text = decoded.firstText else {
                 throw SummarizationError.parseFailed(
                     NSError(domain: "Gemini", code: -1,

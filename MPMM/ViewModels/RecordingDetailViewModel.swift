@@ -150,6 +150,8 @@ class RecordingDetailViewModel: ObservableObject {
             summaryError = .emptyTranscription
         } catch SummarizationError.quotaExhausted {
             summaryError = .quotaExhausted
+        } catch SummarizationError.truncated {
+            summaryError = .truncated
         } catch SummarizationError.httpError(let code) {
             summaryError = .httpError(code)
         } catch SummarizationError.networkError {
@@ -197,6 +199,7 @@ enum SummaryDetailError: Equatable {
     case parseFailed
     case emptyTranscription
     case quotaExhausted
+    case truncated
 
     static func == (lhs: SummaryDetailError, rhs: SummaryDetailError) -> Bool {
         switch (lhs, rhs) {
@@ -204,6 +207,7 @@ enum SummaryDetailError: Equatable {
         case (.parseFailed, .parseFailed): return true
         case (.emptyTranscription, .emptyTranscription): return true
         case (.quotaExhausted, .quotaExhausted): return true
+        case (.truncated, .truncated): return true
         case (.httpError(let a), .httpError(let b)): return a == b
         default: return false
         }
@@ -215,13 +219,14 @@ enum SummaryDetailError: Equatable {
         case .quotaExhausted: return "APIのクレジットが不足しています。Google AI Studioで残高を確認してください。"
         case .httpError(let code): return "要約に失敗しました（エラーコード: \(code)）。もう一度試してください。"
         case .parseFailed: return "要約の取得に失敗しました。もう一度試してください。"
+        case .truncated: return "要約が途中で切れたため、保存しませんでした。もう一度試すと、また料金がかかります。"
         case .emptyTranscription: return "文字起こし結果がありません。先に文字起こしを実行してください。"
         }
     }
 
     var canRetry: Bool {
         switch self {
-        case .networkError, .httpError, .parseFailed: return true
+        case .networkError, .httpError, .parseFailed, .truncated: return true
         default: return false
         }
     }

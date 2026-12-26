@@ -52,8 +52,9 @@ struct MPMMApp: App {
                     await CloudTranscriptionService.shared.cancelOrphanedUploads(context: persistenceController.viewContext)
                     // コードレビュー🟡4対応：転送完了イベントが届かず残り続けたPendingUploadsの孤立ファイルを掃除する
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
-                    // FR-05：削除された録音の、要約の形式の記憶を消す
+                    // FR-05：削除された録音の、要約の形式の記憶を消す。途中までの文字起こしの印（FR-17）も同じ
                     SummaryFormatStore().removeDeletedRecordings(context: persistenceController.viewContext)
+                    PartialTranscriptStore().removeDeletedRecordings(context: persistenceController.viewContext)
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
                     await PendingImportService.importPendingFiles(context: persistenceController.viewContext)
                     // FR-15・FR-21：異常終了で残った録音や、取り込んだADTSの音声を、長さが正しく出るm4aへ直す

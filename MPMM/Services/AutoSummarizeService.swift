@@ -31,7 +31,7 @@ enum AutoSummarizeService {
 
         // APIキーを読めなかった録音は "transcribed" のまま残る。同じ回では繰り返さず、次に呼ばれたときに試す。
         var attempted: Set<UUID> = []
-        while isEnabled, canStart(), let id = nextPendingId(excluding: attempted, context: context) {
+        while isEnabled, canStart(), let id = nextPendingId(excluding: attempted, partialTranscripts: partialTranscripts, context: context) {
             attempted.insert(id)
             try? await summarize(id, context)
         }
@@ -41,13 +41,17 @@ enum AutoSummarizeService {
         UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
     }
 
-    private static func nextPendingId(excluding attempted: Set<UUID>, context: NSManagedObjectContext) -> UUID? {
+    private static func nextPendingId(
+        excluding attempted: Set<UUID>, partialTranscripts: PartialTranscriptStore, context: NSManagedObjectContext
+    ) -> UUID? {
         context.performAndWait {
             let req = NSFetchRequest<Recording>(entityName: "Recording")
             req.predicate = NSPredicate(format: "status == %@", RecordingStatus.transcribed.rawValue)
             let recordings = (try? context.fetch(req)) ?? []
             return recordings.lazy.compactMap(\.id).first {
-                !attempted.contains($0) && Summary.fetch(for: $0, context: context)?.text?.isEmpty != false
+                // FR-17：途中までの文章には、知らないうちに料金をかけない。
+                !attempted.contains($0) && !partialTranscripts.contains($0)
+                    && Summary.fetch(for: $0, context: context)?.text?.isEmpty != false
             }
         }
     }

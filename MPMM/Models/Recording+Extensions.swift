@@ -46,6 +46,14 @@ extension Recording: Identifiable {
         return (try? context.count(for: request)) == 0
     }
 
+    // FR-04・FR-17：やり直しの失敗では、今ある文章を「文字起こし済み」のまま残す。
+    // 「エラー」にすると、要約の失敗と見分けられない。
+    func failTranscription(_ detail: String, in context: NSManagedObjectContext) {
+        let text = id.flatMap { Transcription.fetch(for: $0, context: context)?.text }
+        status = (text?.isEmpty == false ? RecordingStatus.transcribed : .error).rawValue
+        lastErrorDetail = detail
+    }
+
     // FR-12：派生データは論理外部キーで結び付いているため、同じIDの全件を削除する。
     func deleteWithAssociatedData(
         in context: NSManagedObjectContext,

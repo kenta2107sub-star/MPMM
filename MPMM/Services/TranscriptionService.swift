@@ -107,8 +107,7 @@ class TranscriptionService: ObservableObject {
             guard let recording = try context.fetch(req).first else { return nil }
             let filePath = recording.audioFilePath ?? ""
             guard FileManager.default.fileExists(atPath: filePath) else {
-                recording.status = RecordingStatus.error.rawValue
-                recording.lastErrorDetail = "音声ファイルが見つかりません。"
+                recording.failTranscription("音声ファイルが見つかりません。", in: context)
                 try? context.save()
                 throw TranscriptionServiceError.fileNotFound(filePath)
             }
@@ -152,8 +151,7 @@ class TranscriptionService: ObservableObject {
                   let recordingId = recording.id else { return false }
 
             if text.isEmpty {
-                recording.status = RecordingStatus.error.rawValue
-                recording.lastErrorDetail = "文字起こしに失敗しました。もう一度試してください。"
+                recording.failTranscription("文字起こしに失敗しました。もう一度試してください。", in: context)
                 try context.save()
                 return true
             }
@@ -171,6 +169,7 @@ class TranscriptionService: ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
+            partialTranscripts.set(false, for: recordingId)
             try context.save()
             return true
         }

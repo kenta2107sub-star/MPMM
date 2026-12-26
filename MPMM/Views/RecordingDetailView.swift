@@ -147,13 +147,14 @@ struct RecordingDetailView: View {
         }
     }
 
-    // 要約があるとき、または要約で失敗したときは、要約から見せる。
+    // 要約があるとき、または要約で失敗したときは、要約から見せる。文字起こしのやり直しの失敗は、文字起こしから見せる。
     private func chooseInitialTab() {
         guard !didChooseTab else { return }
         didChooseTab = true
         let hasTranscript = transcription?.text?.isEmpty == false
         let hasSummary = summary?.text?.isEmpty == false
-        if hasSummary || recording.statusEnum == .summarizing || (recording.statusEnum == .error && hasTranscript) { selectedTab = 1 }
+        let didFailRedo = recording.statusEnum == .transcribed && recording.lastErrorDetail != nil
+        if (hasSummary && !didFailRedo) || recording.statusEnum == .summarizing || (recording.statusEnum == .error && hasTranscript) { selectedTab = 1 }
     }
 
     // MARK: - Toolbar
@@ -173,7 +174,7 @@ struct RecordingDetailView: View {
                     renameBuffer = recording.isUntitled ? "" : (recording.title ?? "")
                     showRenameAlert = true
                 }
-                if transcription?.text?.isEmpty == false {
+                if transcription?.text?.isEmpty == false, !isTranscribing {
                     Button("文字起こしを編集", systemImage: "pencil") { isEditingTranscription = true }
                 }
                 if summary?.text?.isEmpty == false, transcription?.text?.isEmpty == false, !isWorking {
@@ -234,15 +235,16 @@ struct RecordingDetailView: View {
 
     @ViewBuilder
     private var transcriptionTabContent: some View {
-        if viewModel.isTranscribing || recording.statusEnum == .transcribing {
+        if isTranscribing {
             workingPanel(.transcribing)
-        } else if let error = viewModel.transcriptionError {
+        } else if let error = viewModel.transcriptionError, transcription?.text?.isEmpty != false {
             errorPanel(title: "文字起こしできませんでした", detail: error.message, retry: error.canRetry ? { viewModel.presentMethodSheet() } : nil)
         } else if recording.statusEnum == .error, transcription?.text?.isEmpty != false {
             // FR-15 エラー①：音声を読めない録音（0秒）は、再試行しても成功しない。
             errorPanel(title: "文字起こしできませんでした", detail: recording.lastErrorDetail ?? "もう一度試してください。",
                        retry: recording.duration > 0 ? { viewModel.presentMethodSheet() } : nil)
         } else if let text = transcription?.text, !text.isEmpty {
+            if PartialTranscriptStore().contains(recording.id) { partialNotice }
             LazyVStack(alignment: .leading, spacing: 16) {
                 if transcription?.isEdited == true {
                     Label("編集済み", systemImage: "pencil").font(.footnote).foregroundStyle(MPMMTheme.textSecondary)
@@ -265,9 +267,9 @@ struct RecordingDetailView: View {
 
     // MARK: - 要約タブ（FR-05 / MarkdownUI）
 
-    private var isWorking: Bool {
-        viewModel.isSummarizing || viewModel.isTranscribing || [.summarizing, .transcribing].contains(recording.statusEnum)
-    }
+    private var isTranscribing: Bool { viewModel.isTranscribing || recording.statusEnum == .transcribing }
+
+    private var isWorking: Bool { isTranscribing || viewModel.isSummarizing || recording.statusEnum == .summarizing }
 
     private func summarize(as format: SummaryFormat? = nil) {
         guard let id = recording.id else { return }
@@ -290,7 +292,8 @@ struct RecordingDetailView: View {
             // 裏で始まった要約の失敗はviewModelに届かないため、保存された状態から表示する（FR-05）。
             errorPanel(title: "要約できませんでした", detail: recording.lastErrorDetail ?? "もう一度試してください。", retry: { summarize() })
         } else if let text = summary?.text, !text.isEmpty {
-            if let detail = recording.lastErrorDetail { remakeNotice(detail) }
+            // 「文字起こし済み」のときの理由は、文字起こしのやり直しの失敗（FR-17）。
+            if recording.statusEnum == .summarized, let detail = recording.lastErrorDetail { remakeNotice(detail) }
             Markdown(text)
                 // FR-05：保存済みの要約を開くだけで、本文に含まれる画像URLへ通信しない。
                 .markdownImageProvider(.asset)
@@ -298,6 +301,9 @@ struct RecordingDetailView: View {
                 .markdownTheme(.mpmm)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        } else if isTranscribing {
+            // 途中までの文章があっても、やり直している間は要約を始めさせない。
+            workingPanel(.transcribing)
         } else if transcription?.text != nil {
             StatePanel(symbol: "text.badge.star", title: "まだ要約していません",
                        message: "文字起こしの文章をGoogleのサーバーに送信して要約します。料金がかかります。") {
@@ -310,8 +316,6 @@ struct RecordingDetailView: View {
                     Button("要約を作る") { summarize(as: summaryFormat) }.buttonStyle(.mpmmPrimary)
                 }
             }
-        } else if recording.statusEnum == .transcribing || viewModel.isTranscribing {
-            workingPanel(.transcribing)
         } else {
             StatePanel(symbol: "text.badge.star", title: "まだ要約できません", message: "先に文字起こしが必要です。") {
                 Button("文字起こしを始める") { viewModel.presentMethodSheet() }.buttonStyle(.mpmmPrimary)
@@ -322,19 +326,44 @@ struct RecordingDetailView: View {
     // 作り直しの失敗（FR-05）。画面を離れている間の失敗も伝わるよう、閉じるか次に成功するまで残す。
     private func remakeNotice(_ detail: String) -> some View {
         let advice = ErrorAdvice(detail: detail)
-        return VStack(alignment: .leading, spacing: 6) {
+        return noticeCard(
+            title: "作り直せませんでした",
+            message: advice.message.replacingOccurrences(of: "録音は残っています。", with: "") + "今の要約は残っています。",
+            needsBalance: advice.needsBalance
+        ) {
+            Button("閉じる") {
+                recording.lastErrorDetail = nil
+                try? viewContext.save()
+            }
+        }
+    }
+
+    // 途中までの文字起こし（FR-17）。最後まで文字起こしできるまで残す。
+    private var partialNotice: some View {
+        let failure = viewModel.transcriptionError?.message
+            ?? (recording.statusEnum == .transcribed ? recording.lastErrorDetail : nil)
+        return noticeCard(
+            title: "途中までの文字起こしです",
+            message: PartialTranscriptText.message(failure: failure, hasSummary: summary?.text?.isEmpty == false),
+            needsBalance: failure.map { ErrorAdvice(detail: $0).needsBalance } ?? false
+        ) {
+            Button("文字起こしをやり直す") { viewModel.presentMethodSheet() }.disabled(isWorking)
+        }
+    }
+
+    private func noticeCard(
+        title: String, message: String, needsBalance: Bool, @ViewBuilder action: () -> some View
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(MPMMTheme.errorColor)
-                Text("作り直せませんでした").font(.subheadline.weight(.semibold)).foregroundStyle(MPMMTheme.textPrimary)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(MPMMTheme.textPrimary)
             }
-            Text(advice.message.replacingOccurrences(of: "録音は残っています。", with: "") + "今の要約は残っています。")
+            Text(message)
                 .font(.footnote).foregroundStyle(MPMMTheme.textSecondary).lineSpacing(3)
             HStack(spacing: 24) {
-                if advice.needsBalance { Link("AI Studioで残高を確認", destination: ErrorAdvice.balanceURL) }
-                Button("閉じる") {
-                    recording.lastErrorDetail = nil
-                    try? viewContext.save()
-                }
+                if needsBalance { Link("AI Studioで残高を確認", destination: ErrorAdvice.balanceURL) }
+                action()
             }
             .font(.footnote.weight(.semibold))
             .multilineTextAlignment(.leading)
@@ -367,7 +396,7 @@ struct RecordingDetailView: View {
                 }
                 .buttonStyle(MPMMFilledButtonStyle(isPrimary: false, height: 46))
             }
-        } else if selectedTab == 0, let text = transcription?.text, !text.isEmpty {
+        } else if selectedTab == 0, !isTranscribing, let text = transcription?.text, !text.isEmpty {
             bar(share: text) {
                 Button { copy(text) } label: { copyLabel }.buttonStyle(MPMMFilledButtonStyle(isPrimary: false, height: 46))
                 Button { isEditingTranscription = true } label: { Label("編集", systemImage: "pencil") }

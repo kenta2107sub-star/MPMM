@@ -205,6 +205,18 @@ final class DisplayTextTests: XCTestCase {
         XCTAssertEqual(offline.message, "ネットワーク接続を確認し、もう一度試してください。")
     }
 
+    func testPartialTranscriptText_saysWhatRemains() {
+        // FR-07・FR-17
+        let notice = PartialTranscriptText.message(failure: nil, hasSummary: false)
+        XCTAssertEqual(notice, "Geminiの返事が途中で切れたため、続きがありません。やり直すと、今の文章は置き換わります。")
+        XCTAssertEqual(PartialTranscriptText.message(failure: nil, hasSummary: true),
+                       notice + "要約は、やり直した後に「…」から作り直してください。")
+        XCTAssertEqual(
+            PartialTranscriptText.message(failure: "クラウド文字起こしに失敗しました（エラーコード: 503）。もう一度試してください。", hasSummary: true),
+            "やり直せませんでした。Googleのサーバーが混み合っているようです。少し待ってから試してください。今の文章は残っています。"
+        )
+    }
+
     // MARK: - FR-08：編集
 
     func testTranscriptDraft_asksOnlyWhenChanged() {

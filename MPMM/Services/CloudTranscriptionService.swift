@@ -319,8 +319,12 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     private func updateStatus(_ status: RecordingStatus, detail: String? = nil, recordingId: UUID, context: NSManagedObjectContext) {
         context.performAndWait {
             guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return }
-            recording.status = status.rawValue
-            recording.lastErrorDetail = detail
+            if status == .error, let detail {
+                recording.failTranscription(detail, in: context)
+            } else {
+                recording.status = status.rawValue
+                recording.lastErrorDetail = detail
+            }
             do {
                 try context.save()
             } catch {
@@ -342,7 +346,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // バックグラウンド起動された処理中（.background/.inactive）の場合は連鎖せず、アプリが前面に戻ったときのFR-18に委ねる。
     // 理由：background URLSessionの転送完了イベントはアプリプロセスが再起動直後・短時間しか
     // 生存できない状態のことがあり、そこから複数回のGemini呼び出しを伴う要約を連鎖させるのはリスクが高い
-    private func handleSuccess(recordingId: UUID, text: String) {
+    private func handleSuccess(recordingId: UUID, text: String, wasCutOff: Bool) {
         // 単一のcontextしか使わないアプリのため、シングルトンのcontextプロパティで
         // 呼び出し間を跨いで受け渡すのではなく、都度PersistenceController.sharedを直接参照する
         // （コードレビュー🟡2対応：複数コンテキストが同時に走った場合の設計上の罠を解消）
@@ -363,6 +367,8 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
+            // 保存で画面と自動要約が動く前に、途中までの印を付け終える。
+            PartialTranscriptStore(defaults: self.defaults).set(wasCutOff, for: recordingId)
             do {
                 try context.save()
                 return true
@@ -465,7 +471,7 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
                     handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
                     return
                 }
-                handleSuccess(recordingId: recordingId, text: text)
+                handleSuccess(recordingId: recordingId, text: text, wasCutOff: decoded.wasCutOff)
             } catch {
                 print("[Gemini Audio Parse Error]: statusCode=\(statusCode)")
                 handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")

@@ -196,3 +196,17 @@ struct ErrorAdvice: Equatable {
         needsBalance = message.contains("残高")
     }
 }
+
+// MARK: - 途中までの文字起こしの案内（FR-07・FR-17）
+
+enum PartialTranscriptText {
+    /// failureは、やり直しに失敗した理由。
+    static func message(failure: String?, hasSummary: Bool) -> String {
+        if let failure {
+            let reason = ErrorAdvice(detail: failure).message.replacingOccurrences(of: "録音は残っています。", with: "")
+            return "やり直せませんでした。" + reason + "今の文章は残っています。"
+        }
+        return "Geminiの返事が途中で切れたため、続きがありません。やり直すと、今の文章は置き換わります。"
+            + (hasSummary ? "要約は、やり直した後に「…」から作り直してください。" : "")
+    }
+}

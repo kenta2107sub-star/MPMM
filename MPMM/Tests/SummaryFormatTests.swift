@@ -384,6 +384,9 @@ final class CutOffReplyTests: XCTestCase {
         let decoded = try JSONDecoder().decode(GeminiResponse.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.usageMetadata?.promptTokenCount, 7)
         XCTAssertNil(decoded.firstText)
+
+        let refused = #"{"promptFeedback":{"blockReason":"SAFETY"},"usageMetadata":{"promptTokenCount":7}}"#
+        XCTAssertEqual(try JSONDecoder().decode(GeminiResponse.self, from: Data(refused.utf8)).usageMetadata?.promptTokenCount, 7)
     }
 
     func testPartialMark_isForgottenWithRecording() throws {

@@ -376,7 +376,7 @@ MPMMShareExtension/                      # Share Extensionターゲットのソ�
 | `Core/PersistenceController.swift` | `NSPersistentContainer` のシングルトン（`PersistenceController.shared`）を提供する。`viewContext` を全Serviceが共有する。プレビュー用の `inMemory: true` インスタンスも提供する |
 | `Core/Notifications.swift` | `Notification.Name` の拡張。`.mpmmStartRecording`（ウィジェットdeep link経由の録音開始通知）を定義する |
 | `Models/RecordingStatus.swift` | `status` 文字列のenum（`recording / idle / transcribing / transcribed / summarizing / summarized / error`）。表示ラベルとバッジ色（`MPMMTheme` の各色）を提供する |
-| `Models/Recording+Extensions.swift` | Recordingエンティティに `statusEnum`（`RecordingStatus` enum変換）・`formattedDuration`（`"12分34秒"` 形式文字列）・`formattedCreatedAt` を追加する |
+| `Models/Recording+Extensions.swift` | Recordingエンティティに `statusEnum`（`RecordingStatus` enum変換）・`formattedDuration`（`"12分34秒"` 形式文字列）・`formattedCreatedAt` を追加する。途中までの文字起こしの印（`PartialTranscriptStore`・FR-17）もここに置く |
 | `Models/SummaryFormat.swift` | 要約の3つの形式（標準・要点だけ・詳しい記録）の名前・説明・指示文と、録音ごとに選んだ形式の記憶（`SummaryFormatStore`）。Core Dataの形を変えないため `UserDefaults` に置く |
 | `Models/DisplayText.swift` | 画面に出す文章を組み立てる。一覧の日付の見出し（`RecordingDates`）・表示名と検索（`Recording.displayTitle`）・段落（`TranscriptParagraphs`）・コピー用の形（`SummaryText`）・エラーの案内（`ErrorAdvice`）。保存されている文章は変えない |
 | `Theme/Theme.swift` | 黒基調+アンバーのデザインシステム。配色（`MPMMTheme`）・タイポグラフィ（serif見出し／mono数値）・NavigationBar/List外観の一括設定を提供する |
@@ -462,6 +462,7 @@ iOSアプリのため `.env` ファイルは使用しない。シークレット
 | `onDeviceTranscriptionSamples` | Data | オンデバイス文字起こしの実測サンプル。推定処理時間の算出に使う（`TranscriptionEstimator`・NF-08） |
 | `lastSummaryFormat` | String | 前回選んだ要約の形式（FR-05） |
 | `summaryFormats` | [String: String] | recordingId→選んだ要約の形式。もうない録音の分は起動時に消す（FR-05） |
+| `partialTranscripts` | [String] | Geminiの返事が途中で切れ、途中までの文字起こしを保存した録音のrecordingId。もうない録音の分は起動時に消す（FR-17） |
 | `cloudTranscriptionPendingTasks` | [String: String] | background URLSessionのtaskIdentifier→recordingId対応表。プロセス終了をまたいで結果を紐づけるために永続化する（FR-17） |
 
 > ⚠️ 文字起こしモデルは `openai_whisper-large-v3_turbo` にコード上で固定しており、UserDefaultsのキーも設定UIも持たない（「作らないこと」参照）。

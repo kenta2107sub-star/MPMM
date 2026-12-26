@@ -39,7 +39,8 @@ paths:
 - 要約の開始は、必ず `SummarizationService.summarize(recordingId:context:)` を通す。録音ごとの形式はここで読まれる
 - 作り直しに失敗したら、今の要約と「要約済み」を残し、理由を `lastErrorDetail` に入れる
 - 「標準」の指示文は、1文字の変更でもテストが落ちるようにしてある。変えるのは、本人が要約の変更を望んだときだけ
-- 応答が途中で切れたか（`finishReason`）は、今は見ていない
+- `finishReason` が `STOP` 以外の応答は、途中で切れている（`GeminiResponse.wasCutOff`）。要約は保存せずに失敗にし、文字起こしは受け取った分を保存して `PartialTranscriptStore` に印を付ける。印のある録音は自動で要約しない
+- 文字起こしの失敗は `Recording.failTranscription` で記録する。文章があるのに `error` にすると、要約タブに「要約できませんでした」と出る
 - 空の応答を「文字起こし済み」「要約済み」として保存しない
 - 残高を取得する API は公開されていない（2026-12-25 に確認）。料金とモデル名は変わるので、触るときは公式の料金表を見る
 

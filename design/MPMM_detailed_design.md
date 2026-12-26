@@ -596,8 +596,7 @@ class TranscriptionService: ObservableObject {
             guard let recording = try context.fetch(req).first else { return nil }
             let filePath = recording.audioFilePath ?? ""
             guard FileManager.default.fileExists(atPath: filePath) else {
-                recording.status = RecordingStatus.error.rawValue
-                recording.lastErrorDetail = "音声ファイルが見つかりません。"
+                recording.failTranscription("音声ファイルが見つかりません。", in: context)
                 try? context.save()
                 throw TranscriptionServiceError.fileNotFound(filePath)
             }
@@ -629,7 +628,10 @@ class TranscriptionService: ObservableObject {
     }
 
     // FR-04 / FR-12：処理中に削除された録音へ、結果やエラー状態を保存しない。
-    static func saveResult(_ text: String, for recordingObjectID: NSManagedObjectID, context: NSManagedObjectContext) async throws -> Bool {
+    static func saveResult(
+        _ text: String, for recordingObjectID: NSManagedObjectID, context: NSManagedObjectContext,
+        partialTranscripts: PartialTranscriptStore = .init()
+    ) async throws -> Bool {
         try await context.perform {
             let request = NSFetchRequest<Recording>(entityName: "Recording")
             request.predicate = NSPredicate(format: "SELF == %@", recordingObjectID)
@@ -638,8 +640,7 @@ class TranscriptionService: ObservableObject {
                   let recordingId = recording.id else { return false }
 
             if text.isEmpty {
-                recording.status = RecordingStatus.error.rawValue
-                recording.lastErrorDetail = "文字起こしに失敗しました。もう一度試してください。"
+                recording.failTranscription("文字起こしに失敗しました。もう一度試してください。", in: context)
                 try context.save()
                 return true
             }
@@ -657,6 +658,7 @@ class TranscriptionService: ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
+            partialTranscripts.set(false, for: recordingId)
             try context.save()
             return true
         }
@@ -700,6 +702,8 @@ TranscriptionEstimator.recordOnDeviceSample(durationSeconds: recording.duration,
 - **起動時に孤立した一時ファイルを掃除する（コードレビュー🟡4対応）**：転送完了イベントが二度と届かなかった場合、`PendingUploads` 内のファイルが残り続ける（`pendingFileURLs` はプロセスをまたいで永続化されないため、精密な削除ができない）。作成から1時間以上経過したファイルを孤立とみなして削除する `cleanupOrphanedPendingUploads()` を用意し、アプリ起動時に呼び出す（4-2節参照）
 - **録音を削除したら送信を取り消す（FR-12・2026-12-24追加）**：送信はOSに預けてあり、録音を消しても止まらない。`cancelOrphanedUploads(context:)` が、録音がもう無く、まだ送り終えていないタスクを `cancel()` する。削除の成功後と起動時に呼ぶ。IDを指定して止める形にしないのは、削除の直後にアプリが終了した場合も、起動時に同じ処理で拾えるようにするため。送り終えたかどうかは `countOfBytesSent` と `countOfBytesExpectedToSend` で判断する。録音の有無を読めなかったときは取り消さない。取り消しでも `urlSession(_:task:didCompleteWithError:)` が呼ばれるため、送信用ファイルと対応表の片付けは既存の処理が行う
 - **`context` をプロパティとして保持しない（コードレビュー🟡2対応）**：以前は `transcribe()` で受け取った `context` をプロパティに保存し、デリゲートコールバック側で使い回していた。書き換え可能な共有状態となり設計上の罠になるため廃止し、`handleSuccess`/`handleFailure` では `PersistenceController.shared.viewContext` を直接参照する
+- **途中で切れた返事は、受け取った分を保存して印を付ける（FR-17・2026-12-27追加）**：`GeminiResponse.wasCutOff`（`finishReason` が `STOP` 以外）なら、`handleSuccess` が文章と一緒に `PartialTranscriptStore` へ印を付ける。Core Dataの形を変えないため、印は `UserDefaults`（`partialTranscripts`）に置く。最後まで届いたとき（オンデバイスの `TranscriptionService.saveResult` も含む）は印を消す
+- **文字起こしの失敗は `Recording.failTranscription(_:in:)` で記録する（2026-12-27追加）**：文章がまだなければ `error`、すでにあれば `transcribed` に戻す。やり直しの失敗で `error` にすると、要約の失敗と見分けられず、要約タブに「要約できませんでした」と出るため。オンデバイスとクラウドの両方が使う
 - **失敗時は `Recording.lastErrorDetail` に詳細を残す（コードレビュー🟡1対応）**：クラウド文字起こしはViewModelを経由しないため、失敗の詳細（HTTPステータスコード等）が画面に出せなかった。`updateStatus(_:detail:recordingId:context:)` で詳細を保存し、`RecordingDetailView` のエラーの案内に表示する
 
 ```swift
@@ -928,8 +932,12 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     private func updateStatus(_ status: RecordingStatus, detail: String? = nil, recordingId: UUID, context: NSManagedObjectContext) async {
         await context.perform {
             guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return }
-            recording.status = status.rawValue
-            recording.lastErrorDetail = detail
+            if status == .error, let detail {
+                recording.failTranscription(detail, in: context)
+            } else {
+                recording.status = status.rawValue
+                recording.lastErrorDetail = detail
+            }
             try? context.save()
         }
     }
@@ -947,7 +955,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // バックグラウンド起動された処理中（.background/.inactive）の場合は連鎖せず、アプリが前面に戻ったときのFR-18に委ねる。
     // 理由：background URLSessionの転送完了イベントはアプリプロセスが再起動直後・短時間しか
     // 生存できない状態のことがあり、そこから複数回のGemini呼び出しを伴う要約を連鎖させるのはリスクが高い
-    private func handleSuccess(recordingId: UUID, text: String) async {
+    private func handleSuccess(recordingId: UUID, text: String, wasCutOff: Bool) async {
         // 単一のcontextしか使わないアプリのため、シングルトンのcontextプロパティで
         // 呼び出し間を跨いで受け渡すのではなく、都度PersistenceController.sharedを直接参照する
         // （コードレビュー🟡2対応：複数コンテキストが同時に走った場合の設計上の罠を解消）
@@ -968,6 +976,8 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             }
             recording.status = RecordingStatus.transcribed.rawValue
             recording.lastErrorDetail = nil
+            // 保存で画面と自動要約が動く前に、印を付け終える
+            PartialTranscriptStore(defaults: self.defaults).set(wasCutOff, for: recordingId)
             try? context.save()
         }
 
@@ -977,7 +987,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
 
     private func handleFailure(recordingId: UUID, detail: String) async {
         let context = PersistenceController.shared.viewContext
-        await updateStatus(.error, detail: detail, recordingId: recordingId, context: context)
+        await updateStatus(.error, detail: detail, recordingId: recordingId, context: context)  // errorのときはfailTranscriptionを通る
     }
 }
 
@@ -1017,17 +1027,18 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
             }
             do {
                 let decoded = try JSONDecoder().decode(GeminiResponse.self, from: data)
-                guard let text = decoded.candidates.first?.content.parts.first?.text else {
-                    await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
-                    return
-                }
+                // FR-10：結果が空でも課金されるため、使用量は本文の確認より先に記録する
                 if let usage = decoded.usageMetadata {
                     UsageTracker.shared.record(
                         inputTokens: usage.promptTokenCount ?? 0,
                         outputTokens: usage.billedOutputTokens
                     )
                 }
-                await handleSuccess(recordingId: recordingId, text: text)
+                guard let text = decoded.firstText else {
+                    await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
+                    return
+                }
+                await handleSuccess(recordingId: recordingId, text: text, wasCutOff: decoded.wasCutOff)
             } catch {
                 print("[Gemini Audio Parse Error]: statusCode=\(statusCode)")
                 await handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
@@ -1056,6 +1067,7 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
 
 - 前面にある間だけ始める。ロック中や他のアプリの使用中に始めると途中でプロセスが止まって失敗し得るうえ、ロック中はKeychainのAPIキーを読めない
 - `CloudTranscriptionService.handleSuccess` も本サービスを呼ぶ。`SummarizationService` を直接呼ぶと、同じ録音の二重の要約と並列実行が起こり得る
+- 途中までの文字起こし（`PartialTranscriptStore`）は選ばない。欠けた文章に、知らないうちに料金をかけないため
 
 ```swift
 import CoreData
@@ -1076,6 +1088,7 @@ enum AutoSummarizeService {
 
     static func summarizePendingTranscriptions(
         context: NSManagedObjectContext,
+        partialTranscripts: PartialTranscriptStore = .init(),
         canStart: @MainActor () -> Bool = {
             didFinishLaunchRecovery && UIApplication.shared.applicationState == .active
         },
@@ -1090,7 +1103,7 @@ enum AutoSummarizeService {
 
         // APIキーを読めなかった録音は "transcribed" のまま残る。同じ回では繰り返さず、次に呼ばれたときに試す。
         var attempted: Set<UUID> = []
-        while isEnabled, canStart(), let id = nextPendingId(excluding: attempted, context: context) {
+        while isEnabled, canStart(), let id = nextPendingId(excluding: attempted, partialTranscripts: partialTranscripts, context: context) {
             attempted.insert(id)
             try? await summarize(id, context)
         }
@@ -1100,13 +1113,16 @@ enum AutoSummarizeService {
         UserDefaults.standard.object(forKey: "autoSummarize") as? Bool ?? true
     }
 
-    private static func nextPendingId(excluding attempted: Set<UUID>, context: NSManagedObjectContext) -> UUID? {
+    private static func nextPendingId(
+        excluding attempted: Set<UUID>, partialTranscripts: PartialTranscriptStore, context: NSManagedObjectContext
+    ) -> UUID? {
         context.performAndWait {
             let req = NSFetchRequest<Recording>(entityName: "Recording")
             req.predicate = NSPredicate(format: "status == %@", RecordingStatus.transcribed.rawValue)
             let recordings = (try? context.fetch(req)) ?? []
             return recordings.lazy.compactMap(\.id).first {
-                !attempted.contains($0) && Summary.fetch(for: $0, context: context)?.text?.isEmpty != false
+                !attempted.contains($0) && !partialTranscripts.contains($0)
+                    && Summary.fetch(for: $0, context: context)?.text?.isEmpty != false
             }
         }
     }
@@ -1125,6 +1141,7 @@ enum AutoSummarizeService {
 - **`expirationHandler` は必ず指定する（コードレビュー🔴2対応）**：以前は省略（nil）していた。Apple公式ドキュメントでは `beginBackgroundTask` は必ず `endBackgroundTask` と対にする必要があり、怠るとwatchdogによってアプリごと強制終了される（バックグラウンドタスク不具合の最大要因とされている）。猶予切れ時に自前で `endBackgroundTask` を呼ぶハンドラを渡す
 - **形式は送る直前に `SummaryFormatStore().format(for: recordingId)` で読む**：要約を始める入口は3つ（録音停止直後・SCR-02・`AutoSummarizeService`）あるが、どれも `summarize(recordingId:)` を通るため、読み取りはここだけで済む
 - **作り直しに失敗したら今の要約を残す**：Summaryがすでにあるときは `status` を `summarized` に戻し、`lastErrorDetail` に理由を残す。SCR-02は、要約の上に案内を出す（画面を離れている間の失敗も伝わる）
+- **途中で切れた返事は `truncated` として失敗にする（FR-05 エラー⑥・2026-12-27追加）**：`callGemini` が `GeminiResponse.wasCutOff` を見て、文章を返さずに投げる。分割した要約では、`makeSummary` がそこで終わるため残りを送らない。使用量は、この確認より先に記録する
 - **HTTP 429 は `quotaExhausted` として区別する**：APIクレジット枯渇はユーザーの取るべき行動（残高確認）が他のHTTPエラーと異なるため、専用のエラーケースにして専用文言を出す（FR-05 エラー⑤）
 - **失敗時は `Recording.lastErrorDetail` に詳細を残す（コードレビュー🟡1対応）**：`AutoSummarizeService`（FR-18）経由のバックグラウンド要約はViewModelを経由しないため、失敗の詳細が画面に出せなかった。`detailMessage(for:)` で `SummarizationError` を文言に変換し、`updateStatus(_:detail:...)` で保存する。成功時は `nil` にクリアする
 
@@ -1151,9 +1168,10 @@ struct GeminiResponse: Decodable {
             struct Part: Decodable {
                 let text: String
             }
-            let parts: [Part]
+            let parts: [Part]?
         }
-        let content: Content
+        let content: Content?       // 途中で止められた返事には、文章がないことがある
+        let finishReason: String?
     }
     struct UsageMetadata: Decodable {
         let promptTokenCount: Int?
@@ -1163,13 +1181,26 @@ struct GeminiResponse: Decodable {
         // FR-10：思考トークンは candidatesTokenCount に含まれず、出力の単価で請求される。
         var billedOutputTokens: Int { (candidatesTokenCount ?? 0) + (thoughtsTokenCount ?? 0) }
     }
-    let candidates: [Candidate]
+    let candidates: [Candidate]?  // 送った文章が断られた返事には、候補がない
     let usageMetadata: UsageMetadata?
+
+    // 空の本文を「文字起こし済み」「要約済み」として保存しないよう、空文字はnilとして扱う
+    var firstText: String? {
+        let text = candidates?.first?.content?.parts?.first?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text?.isEmpty == false ? text : nil
+    }
+
+    // STOP以外の理由は後から増えることがあるため、名前を並べずに「STOPではない」で見分ける
+    var wasCutOff: Bool {
+        guard let reason = candidates?.first?.finishReason else { return false }
+        return reason != "STOP"
+    }
 }
 
 // MARK: - エラー定義
 
 enum SummarizationError: Error {
+    case truncated
     case apiKeyMissing
     case emptyTranscription
     case quotaExhausted
@@ -1283,6 +1314,7 @@ class SummarizationService {
         case .apiKeyMissing: return "Gemini APIキーが未設定です。設定画面で入力してください。"
         case .httpError(let code): return "要約に失敗しました（エラーコード: \(code)）。もう一度試してください。"
         case .parseFailed: return "要約の取得に失敗しました。もう一度試してください。"
+        case .truncated: return SummaryDetailError.truncated.message
         case .emptyTranscription: return "文字起こし結果がありません。先に文字起こしを実行してください。"
         case .quotaExhausted: return "APIのクレジットが不足しています。Google AI Studioで残高を確認してください。"
         case .networkError: return "ネットワーク接続を確認し、もう一度試してください。"
@@ -1290,7 +1322,8 @@ class SummarizationService {
     }
 
     // MARK: - Gemini API 呼び出し
-    private func callGemini(prompt: String, apiKey: String) async throws -> String {
+    // sessionは、テストが本物の通信をしないためのもの
+    func callGemini(prompt: String, apiKey: String, session: URLSession = .shared) async throws -> String {
         guard let url = URL(string: endpoint) else {
             throw SummarizationError.httpError(0)
         }
@@ -1303,7 +1336,7 @@ class SummarizationService {
 
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             throw SummarizationError.networkError(error)
         }
@@ -1317,16 +1350,18 @@ class SummarizationService {
 
         do {
             let decoded = try JSONDecoder().decode(GeminiResponse.self, from: data)
-            guard let text = decoded.candidates.first?.content.parts.first?.text else {
-                throw SummarizationError.parseFailed(
-                    NSError(domain: "Gemini", code: -1,
-                            userInfo: [NSLocalizedDescriptionKey: "candidates[0].content.parts[0].text が存在しない"])
-                )
-            }
+            // FR-10：結果が空でも、途中で切れても課金されるため、使用量は本文の確認より先に記録する
             if let usage = decoded.usageMetadata {
                 UsageTracker.shared.record(
                     inputTokens: usage.promptTokenCount ?? 0,
                     outputTokens: usage.billedOutputTokens
+                )
+            }
+            guard !decoded.wasCutOff else { throw SummarizationError.truncated }
+            guard let text = decoded.firstText else {
+                throw SummarizationError.parseFailed(
+                    NSError(domain: "Gemini", code: -1,
+                            userInfo: [NSLocalizedDescriptionKey: "candidates[0].content.parts[0].text が存在しない、または空"])
                 )
             }
             return text
@@ -1597,6 +1632,8 @@ class RecordingDetailViewModel: ObservableObject {
             summaryError = .emptyTranscription
         } catch SummarizationError.quotaExhausted {
             summaryError = .quotaExhausted
+        } catch SummarizationError.truncated {
+            summaryError = .truncated
         } catch SummarizationError.httpError(let code) {
             summaryError = .httpError(code)
         } catch {
@@ -1641,6 +1678,7 @@ enum SummaryDetailError: Equatable {
     case parseFailed
     case emptyTranscription
     case quotaExhausted
+    case truncated
 
     static func == (lhs: SummaryDetailError, rhs: SummaryDetailError) -> Bool {
         switch (lhs, rhs) {
@@ -1648,6 +1686,7 @@ enum SummaryDetailError: Equatable {
         case (.parseFailed, .parseFailed): return true
         case (.emptyTranscription, .emptyTranscription): return true
         case (.quotaExhausted, .quotaExhausted): return true
+        case (.truncated, .truncated): return true
         case (.httpError(let a), .httpError(let b)): return a == b
         default: return false
         }
@@ -1659,13 +1698,14 @@ enum SummaryDetailError: Equatable {
         case .quotaExhausted: return "APIのクレジットが不足しています。Google AI Studioで残高を確認してください。"
         case .httpError(let code): return "要約に失敗しました（エラーコード: \(code)）。もう一度試してください。"
         case .parseFailed: return "要約の取得に失敗しました。もう一度試してください。"
+        case .truncated: return "要約が途中で切れたため、保存しませんでした。もう一度試すと、また料金がかかります。"
         case .emptyTranscription: return "文字起こし結果がありません。先に文字起こしを実行してください。"
         }
     }
 
     var canRetry: Bool {
         switch self {
-        case .httpError, .parseFailed: return true
+        case .httpError, .parseFailed, .truncated: return true
         default: return false
         }
     }
@@ -1828,7 +1868,7 @@ struct TranscriptionMethodCard {
    backgroundセッションを再接続し、`pendingTasks` をUserDefaultsから復元する
 2. `RecordingRecoveryService.recoverStuckStatuses(context:)`（FR-15）
    中断されたまま残っている `transcribing`/`summarizing` ステータスを復旧する。続けて `CloudTranscriptionService.shared.cancelOrphanedUploads(context:)`（FR-12）で、録音が削除された送信を取り消す
-3. `CloudTranscriptionService.cleanupOrphanedPendingUploads()`（コードレビュー🟡4対応）。続けて `SummaryFormatStore().removeDeletedRecordings(context:)` で、削除された録音の要約の形式の記憶を消す（FR-05）
+3. `CloudTranscriptionService.cleanupOrphanedPendingUploads()`（コードレビュー🟡4対応）。続けて `SummaryFormatStore().removeDeletedRecordings(context:)` で、削除された録音の要約の形式の記憶を消す（FR-05）。`PartialTranscriptStore` も同じように消す（FR-17）
    `PendingUploads` 内で1時間以上残っている孤立した一時ファイルを削除する
 4. `PendingImportService.importPendingFiles(context:)`（FR-21）
    共有シート経由でインポート待ちになっている音声ファイルを取り込む。続けて `RecordingFinalizer.finalizeAll(in:isRecording:)`（FR-15）で、中身がADTSのまま残った音声をm4aへ直す
@@ -1896,6 +1936,7 @@ struct MPMMApp: App {
                     CloudTranscriptionService.cleanupOrphanedPendingUploads()
                     // FR-05：削除された録音の、要約の形式の記憶を消す
                     SummaryFormatStore().removeDeletedRecordings(context: persistenceController.viewContext)
+                    PartialTranscriptStore().removeDeletedRecordings(context: persistenceController.viewContext)
                     // FR-21：共有シート（Share Extension）経由でインポート待ちの音声ファイルを取り込む
                     await PendingImportService.importPendingFiles(context: persistenceController.viewContext)
                     // FR-15・FR-21：異常終了で残った録音や、取り込んだADTSの音声を、長さが正しく出るm4aへ直す
@@ -2016,6 +2057,15 @@ FR-17（クラウド文字起こし）はbackground URLSessionのデリゲート
                retry: recording.duration > 0 ? { viewModel.presentMethodSheet() } : nil)
 }
 ```
+
+#### ⑦ 途中までの文字起こしの案内（FR-17・FR-07）
+
+`PartialTranscriptStore` の印がある録音では、文章の上に `partialNotice` を出す。要約の「作り直せませんでした」（`remakeNotice`）と同じ枠（`noticeCard`）を使う。
+
+- 文章がある間は、やり直しに失敗してもエラーの画面に切り替えず、文章を見せ続ける。理由は `viewModel.transcriptionError`、なければ `status == .transcribed` のときの `lastErrorDetail` から出す
+- やり直している間は、文字起こしの編集・コピーと、要約タブの「要約を作る」を出さない。編集はやり直しの結果で消え、要約は状態を取り合うため
+- `remakeNotice` は `status == .summarized` のときだけ出す。`transcribed` の `lastErrorDetail` は、文字起こしのやり直しの失敗を表すため
+- 文は `PartialTranscriptText.message(failure:hasSummary:)`（`Models/DisplayText.swift`）で組み立てる
 
 ---
 
