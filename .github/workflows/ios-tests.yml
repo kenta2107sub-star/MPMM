@@ -50,6 +50,13 @@ jobs:
         if: always()
         run: bash Tools/check/ci-summary.sh test "$RUNNER_TEMP/test.log"
 
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: shots
+          path: /tmp/mpmm-shots
+          retention-days: 1
+
   # Debugのテストでは見つからない、Releaseだけのビルドエラーを見つける。署名と配布はしない。
   release-build:
     runs-on: macos-15-intel

@@ -398,3 +398,65 @@ final class CutOffReplyTests: XCTestCase {
         XCTAssertFalse(partial.contains(deleted))
     }
 }
+
+// 使い捨て：画面を画像に書き出す。main には入れない。
+import SwiftUI
+
+@MainActor
+final class NoticeShots: XCTestCase {
+    func testShots() async throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.viewContext
+        let out = URL(fileURLWithPath: "/tmp/mpmm-shots")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let sentence = "それでは定例を始めます。まず来月の予定から確認します。資料は木曜までに共有してください。"
+        let cases: [(name: String, partial: Bool, status: RecordingStatus, detail: String?, summary: Bool)] = [
+            ("1-partial", true, .transcribed, nil, false),
+            ("2-partial-with-summary", true, .summarized, nil, true),
+            ("3-redo-failed-503", true, .transcribed, "クラウド文字起こしに失敗しました（エラーコード: 503）。もう一度試してください。", true),
+            ("4-redo-failed-402", true, .transcribed, "クラウド文字起こしに失敗しました（エラーコード: 402）。もう一度試してください。", false),
+            ("5-summary-cut-off", false, .error, SummaryDetailError.truncated.message, false),
+            ("6-remake-cut-off", false, .summarized, SummaryDetailError.truncated.message, true)
+        ]
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for item in cases {
+            let recording = Recording(context: context)
+            recording.id = UUID()
+            recording.title = "週次の定例"
+            recording.createdAt = Date()
+            recording.duration = 3600
+            recording.status = item.status.rawValue
+            recording.lastErrorDetail = item.detail
+            let transcription = Transcription(context: context)
+            transcription.id = UUID()
+            transcription.recordingId = recording.id
+            transcription.text = String(repeating: sentence, count: 12)
+            if item.summary {
+                let summary = Summary(context: context)
+                summary.id = UUID()
+                summary.recordingId = recording.id
+                summary.text = "# 議事録\n\n## 概要（3行以内）\n- 来月の予定を確認した\n\n## 決定事項\n- 資料は木曜までに共有する"
+            }
+            try context.save()
+            PartialTranscriptStore().set(item.partial, for: try XCTUnwrap(recording.id))
+
+            for (suffix, size) in [("normal", DynamicTypeSize.large), ("large", .accessibility2)] {
+                let view = NavigationStack { RecordingDetailView(recording: recording, onDelete: {}) }
+                    .environment(\.managedObjectContext, context)
+                    .environment(\.dynamicTypeSize, size)
+                    .preferredColorScheme(.dark)
+                let window = UIWindow(windowScene: scene)
+                window.overrideUserInterfaceStyle = .dark
+                window.rootViewController = UIHostingController(rootView: view)
+                window.makeKeyAndVisible()
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+                let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                try XCTUnwrap(image.jpegData(compressionQuality: 0.8))
+                    .write(to: out.appendingPathComponent("\(item.name)-\(suffix).jpg"))
+                window.isHidden = true
+            }
+        }
+    }
+}
