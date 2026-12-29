@@ -91,7 +91,7 @@ struct TranscriptionMethodSheetView: View {
 
     var body: some View {
         ScrollView {
-            // 録音直後に名前と形式の欄が加わっても、両方の実行ボタンが1画面に収まる間隔にする。
+            // 録音直後に名前と形式の欄が加わっても、最初の実行ボタンが1画面に収まる間隔にする。
             VStack(alignment: .leading, spacing: 12) {
                 if let name {
                     header("録音の名前", showsDismiss: true)
