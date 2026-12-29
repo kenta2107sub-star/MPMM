@@ -221,18 +221,28 @@ struct RecordingRowView: View {
                 .font(.headline)
                 .foregroundStyle(MPMMTheme.textPrimary)
                 .lineLimit(2)
-            // 文字を大きくしたときは、日時と状態を縦に積む。
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                Text([dateText, recording.formattedDuration].compactMap { $0 }.joined(separator: " ・ "))
-                    .font(.footnote)
-                    .foregroundStyle(MPMMTheme.textSecondary)
-                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                RecordingStatusBadge(recordingId: recording.id, status: recording.statusEnum)
+            // 文字を大きくしたときと、進み具合（FR-22）が付いて1行に入らないときは、日時と状態を縦に積む。
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) { dateAndDuration; badge }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { dateAndDuration; Spacer(minLength: 8); badge }
+                    VStack(alignment: .leading, spacing: 6) { dateAndDuration; badge }
+                }
             }
         }
         .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
+    }
+
+    private var dateAndDuration: some View {
+        Text([dateText, recording.formattedDuration].compactMap { $0 }.joined(separator: " ・ "))
+            .font(.footnote)
+            .foregroundStyle(MPMMTheme.textSecondary)
+    }
+
+    private var badge: some View {
+        RecordingStatusBadge(recordingId: recording.id, status: recording.statusEnum)
     }
 
     // 見出しが「今日」「昨日」なら日付を、題名に時刻が入っているなら時刻を省く。

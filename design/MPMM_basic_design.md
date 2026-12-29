@@ -216,7 +216,7 @@ MPMM/
 | 検索欄 | `.searchable` | 録音の名前で絞り込む（FR-03） |
 | ナビゲーションバー設定アイコン | ToolbarItem(.navigationBarLeading) | `gear` SF Symbol。タップでSCR-04をsheetで表示 |
 | List + Section | リスト | 「今日」「昨日」「今週」「先週」「yyyy年M月」の見出しに分けて各セルを表示 |
-| RecordingRowView | カスタムセル | 表示名（FR-03）・日時・録音時間・ステータスバッジを表示。大きい文字の設定では縦に積む |
+| RecordingRowView | カスタムセル | 表示名（FR-03）・日時・録音時間・ステータスバッジを表示。大きい文字の設定と、1行に入らないときは、日時と状態を縦に積む |
 | ステータスバッジ | Text + modifier | status に応じたラベル・色を表示（Section 6参照）。処理中は「文字起こし中 42%」のように進み具合を付ける（FR-22） |
 | スワイプアクション | `.swipeActions` | 左スワイプで「削除」ボタン（赤）を表示（FR-12） |
 | NavigationLink | セルのタップ | RecordingDetailView へ遷移 |
