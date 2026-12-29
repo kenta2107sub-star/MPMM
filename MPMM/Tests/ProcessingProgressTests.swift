@@ -304,7 +304,7 @@ final class ProcessingProgressTrackerTests: XCTestCase {
     func testCloudTranscription_startsAndClearsOnReply() async throws {
         let context = PersistenceController(inMemory: true).viewContext
         let recording = try makeRecording(context, transcript: "前の文章")
-        let audio = RecordingFileLocation.recordingsDirectory.appendingPathComponent("\(id.uuidString).m4a")
+        let audio = FileManager.default.temporaryDirectory.appendingPathComponent("\(id.uuidString).m4a")
         try Data([1, 2, 3]).write(to: audio)
         defer { try? FileManager.default.removeItem(at: audio) }
         recording.filePath = audio.path
