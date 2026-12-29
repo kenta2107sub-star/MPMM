@@ -298,8 +298,6 @@ struct StatusBadge: View {
             Text([status.label, percentText].compactMap { $0 }.joined(separator: " "))
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
                 .foregroundStyle(MPMMTheme.textSecondary)
         }
     }

@@ -442,6 +442,7 @@ struct RecordingDetailView: View {
                 VStack(spacing: 16) {
                     Text(status == .summarizing ? "要約しています" : "文字起こししています")
                         .font(.headline).foregroundStyle(MPMMTheme.textPrimary)
+                        .multilineTextAlignment(.center)
                     if let reading { ProgressMeter(reading: reading) }
                     Text(reading?.note ?? (status == .summarizing
                          ? "終わると、ここに表示されます。"
