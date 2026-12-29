@@ -49,7 +49,7 @@ final class ProcessingProgressTracker: ObservableObject {
     func interruptAll() {
         for (id, run) in runs {
             switch run {
-            case .onDevice(var progress): progress.interrupt(); runs[id] = .onDevice(progress)
+            case .onDevice(var progress): progress.interrupt(at: now()); runs[id] = .onDevice(progress)
             case .cloud(var progress): progress.interrupt(); runs[id] = .cloud(progress)
             case .summary(var progress): progress.interrupt(); runs[id] = .summary(progress)
             }
@@ -59,8 +59,13 @@ final class ProcessingProgressTracker: ObservableObject {
 
     // MARK: - オンデバイス（FR-04）
 
-    func startOnDevice(_ recordingId: UUID, expectedSeconds: Double?) {
-        var progress = OnDeviceProgress(startedAt: now(), expectedSeconds: expectedSeconds)
+    func isOnDevice(_ recordingId: UUID) -> Bool {
+        if case .onDevice = runs[recordingId] { return true }
+        return false
+    }
+
+    func startOnDevice(_ recordingId: UUID, durationSeconds: Double, expectedSeconds: Double?) {
+        var progress = OnDeviceProgress(startedAt: now(), durationSeconds: durationSeconds, expectedSeconds: expectedSeconds)
         for (id, run) in runs where id != recordingId {
             guard case .onDevice(var other) = run else { continue }
             other.isMeasurable = false
@@ -76,11 +81,16 @@ final class ProcessingProgressTracker: ObservableObject {
         update(recordingId, .onDevice(progress))
     }
 
+    func observeOnDeviceWindow(_ recordingId: UUID, from start: Double, seconds: Double) {
+        guard case .onDevice(var progress) = runs[recordingId] else { return }
+        progress.observeWindow(from: start, seconds: seconds, at: now())
+        update(recordingId, .onDevice(progress))
+    }
+
     /// 文字起こしが終わるまで値を読み続ける。呼び出し元が、終わったら取り消す。
-    func watchOnDevice(_ recordingId: UUID, _ progress: Progress) -> Task<Void, Never> {
-        // WhisperKitは、前の文字起こしが途中で失敗すると同じ値に足していく。始まりの値を引く。
-        let start = progress.fractionCompleted
-        return Task {
+    /// WhisperKitは、前の文字起こしが途中で失敗すると同じ値に足していくため、始まりの値を引く。
+    func watchOnDevice(_ recordingId: UUID, _ progress: Progress, startingAt start: Double) -> Task<Void, Never> {
+        Task {
             while !Task.isCancelled {
                 observeOnDevice(recordingId, fraction: progress.fractionCompleted - start)
                 try? await Task.sleep(nanoseconds: 1_000_000_000)

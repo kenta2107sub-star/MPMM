@@ -83,6 +83,9 @@ class RecordingDetailViewModel: ObservableObject {
     @Published var showAPIKeyAlert: Bool = false
 
     private let transcribeOnDevice: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
+    private let transcribeInCloud: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
+    private let stopOnDevice: @MainActor (UUID) -> Bool
+    private let hasAPIKey: @MainActor () -> Bool
     private let autoSummarize: @MainActor (NSManagedObjectContext) async -> Void
     private let summarize: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
 
@@ -90,6 +93,11 @@ class RecordingDetailViewModel: ObservableObject {
         transcribeOnDevice: @escaping @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
             try await TranscriptionService.shared.transcribe(recordingId: $0, context: $1)
         },
+        transcribeInCloud: @escaping @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
+            try await CloudTranscriptionService.shared.transcribe(recordingId: $0, context: $1)
+        },
+        stopOnDevice: @escaping @MainActor (UUID) -> Bool = { TranscriptionService.shared.stop(recordingId: $0) },
+        hasAPIKey: @escaping @MainActor () -> Bool = { CloudTranscriptionService.hasAPIKey },
         autoSummarize: @escaping @MainActor (NSManagedObjectContext) async -> Void = {
             await AutoSummarizeService.summarizePendingTranscriptions(context: $0)
         },
@@ -98,6 +106,9 @@ class RecordingDetailViewModel: ObservableObject {
         }
     ) {
         self.transcribeOnDevice = transcribeOnDevice
+        self.transcribeInCloud = transcribeInCloud
+        self.stopOnDevice = stopOnDevice
+        self.hasAPIKey = hasAPIKey
         self.autoSummarize = autoSummarize
         self.summarize = summarize
     }
@@ -117,8 +128,11 @@ class RecordingDetailViewModel: ObservableObject {
             case .onDevice:
                 try await transcribeOnDevice(recordingId, context)
             case .cloud:
-                try await CloudTranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
+                try await transcribeInCloud(recordingId, context)
             }
+        } catch is CancellationError {
+            // クラウドへ切り替えた。表示と要約は、切り替えた後の処理に任せる。
+            return
         } catch TranscriptionServiceError.fileNotFound {
             transcriptionError = .fileNotFound
         } catch CloudTranscriptionError.apiKeyMissing {
@@ -137,6 +151,15 @@ class RecordingDetailViewModel: ObservableObject {
         if method == .onDevice, transcriptionError == nil {
             await autoSummarize(context)
         }
+    }
+
+    // MARK: - クラウドへの切り替え（FR-04・FR-17）
+    // 止めた後でAPIキーがないと分かると、どちらの処理もない録音が残る。先に確かめる。
+    // 確認の間にオンデバイスが終わっていたら、料金をかけずにその結果を使う。
+    func switchToCloud(recordingId: UUID, context: NSManagedObjectContext) async {
+        guard hasAPIKey() else { showAPIKeyAlert = true; return }
+        guard stopOnDevice(recordingId) else { return }
+        await startTranscription(method: .cloud, recordingId: recordingId, context: context)
     }
 
     // MARK: - 要約（FR-05）

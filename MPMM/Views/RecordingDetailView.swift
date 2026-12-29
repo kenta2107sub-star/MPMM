@@ -26,6 +26,7 @@ struct RecordingDetailView: View {
     @State private var renameBuffer = ""
     @State private var needsAPIKey = false
     @State private var showSettings = false
+    @State private var showSwitchAlert = false
     @State private var summaryFormat: SummaryFormat
     @State private var remakeFormat: SummaryFormat?
 
@@ -114,6 +115,20 @@ struct RecordingDetailView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        // FR-04：途中でクラウドに切り替える
+        .alert("クラウドに切り替えますか？", isPresented: $showSwitchAlert) {
+            Button("切り替える") {
+                guard let id = recording.id else { return }
+                UserDefaults.standard.set(true, forKey: "hasUsedCloudTranscription")
+                Task { await viewModel.switchToCloud(recordingId: id, context: viewContext) }
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text(CloudSwitchText.message(
+                cost: TranscriptionEstimator.cloudCostText(forDurationSeconds: recording.duration),
+                autoSummarize: AutoSummarizeService.isEnabled
+            ))
         }
         // FR-05：別の形式で作り直す
         .alert("「\(remakeFormat?.name ?? "")」で作り直しますか？",
@@ -450,6 +465,12 @@ struct RecordingDetailView: View {
                         .font(.subheadline).foregroundStyle(MPMMTheme.textSecondary)
                         .multilineTextAlignment(.center).lineSpacing(4)
                 }
+            }
+            if status == .transcribing, let id = recording.id, progress.isOnDevice(id) {
+                Button("クラウドに切り替える") {
+                    if CloudTranscriptionService.hasAPIKey { showSwitchAlert = true } else { viewModel.showAPIKeyAlert = true }
+                }
+                .buttonStyle(MPMMFilledButtonStyle(isPrimary: false))
             }
         }
         .frame(maxWidth: .infinity)

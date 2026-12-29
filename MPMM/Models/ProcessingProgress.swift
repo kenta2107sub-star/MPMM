@@ -1,7 +1,7 @@
 import Foundation
 
 // 文字起こしと要約の進み具合（FR-22）。
-// 実際の値が分かるのは、オンデバイスの処理済みの長さ・クラウドの送信量・分けて送る要約の回数だけ。
+// 実際の値が分かるのは、オンデバイスで文字にし終えた位置・クラウドの送信量・分けて送る要約の回数だけ。
 // Geminiの返事は最後に1回で届くため、待つ間は過去にかかった時間から目安を出す。
 
 // MARK: - 画面に出す値
@@ -63,29 +63,56 @@ struct OnDeviceProgress: Equatable {
         let fraction: Double
     }
 
+    /// WhisperKitが一度に処理する音声の長さ。
+    private static let windowSeconds = 30.0
+
     let startedAt: Date
+    let durationSeconds: Double
     /// 過去の実測から出した全体の時間（NF-08）。初めてのときはnil。
     let expectedSeconds: Double?
     /// 2件を同時に処理すると、WhisperKitの値が混ざって使えない。
     var isMeasurable = true
     private var wasInterrupted = false
+    // 速さは、処理を終えた区間だけで測る。区間の途中は進み方にむらがある。
     private var first: Sample?
     private var latest: Sample?
+    // 今の区間の始まりと、その中で文字にし終えた秒数。
+    private var windowStart = 0.0
+    private var secondsInWindow = 0.0
+    // 届いた値のうち、いちばん進んだ位置。
+    private var position = 0.0
+    private var movedAt: Date?
+    /// 間を埋めて進めすぎても、表示を戻さないための下限。
+    private var floor = 0.0
 
-    init(startedAt: Date, expectedSeconds: Double?) {
+    init(startedAt: Date, durationSeconds: Double, expectedSeconds: Double?) {
         self.startedAt = startedAt
+        self.durationSeconds = durationSeconds
         self.expectedSeconds = expectedSeconds
     }
 
-    /// WhisperKitは、約30秒分の音声を終えるたびに値を進める。
+    /// 約30秒の区間を終えるたびに進む値。
     mutating func observe(_ fraction: Double, at date: Date) {
         guard fraction > (latest?.fraction ?? 0) else { return }
+        move(to: fraction, at: date)
         latest = Sample(date: date, fraction: min(fraction, 1))
         if first == nil { first = latest }
     }
 
-    /// 裏に回って止まっていた時間を、速さの計算に入れない。
-    mutating func interrupt() {
+    /// 区間の途中で、何秒目まで文字にしたか。
+    mutating func observeWindow(from start: Double, seconds: Double, at date: Date) {
+        // 前の区間の最後の知らせが遅れて届くと、次の区間を30秒近く進めたように見える。
+        let isLate = start != windowStart && secondsInWindow > 0 && seconds >= secondsInWindow
+        windowStart = start
+        secondsInWindow = seconds
+        guard !isLate, seconds > 0, durationSeconds > 0 else { return }
+        move(to: start + min(seconds, Self.windowSeconds) / durationSeconds, at: date)
+    }
+
+    /// 裏に回って止まっていた時間を、速さの計算と間を埋める計算に入れない。
+    mutating func interrupt(at date: Date) {
+        floor = fraction(at: date)
+        movedAt = nil
         wasInterrupted = true
         first = nil
     }
@@ -96,16 +123,42 @@ struct OnDeviceProgress: Equatable {
             return .waiting(kind: .onDevice, elapsed: now.timeIntervalSince(startedAt), expected: expectedSeconds, from: 0, stop: 0.95)
         }
         // 保存が終わるまでは100%にしない。
-        let percent = min(Int((latest?.fraction ?? 0) * 100), 99)
+        let percent = min(Int((fraction(at: now) * 100 + 0.000_001).rounded(.down)), 99)
         return ProgressReading(kind: .onDevice, percent: percent, isEstimate: false, remainingSeconds: remaining(at: now),
-                               isPreparing: latest == nil)
+                               isPreparing: position == 0)
+    }
+
+    private mutating func move(to fraction: Double, at date: Date) {
+        floor = self.fraction(at: date)
+        position = max(position, min(fraction, 1))
+        movedAt = date
+    }
+
+    /// 値が届くまでの間は、この回の速さで進める。処理中の区間の終わりより先へは進めない。
+    private func fraction(at now: Date) -> Double {
+        guard let movedAt else { return floor }
+        let windowEnd = max(windowStart, latest?.fraction ?? 0) + (durationSeconds > 0 ? Self.windowSeconds / durationSeconds : 0)
+        let filled = position + max(now.timeIntervalSince(movedAt), 0) * fillingSpeed(movedAt)
+        return min(max(floor, min(filled, max(windowEnd, position))), 1)
+    }
+
+    private var measuredSpeed: Double? {
+        guard let first, let latest, latest.fraction > first.fraction else { return nil }
+        let seconds = latest.date.timeIntervalSince(first.date)
+        return seconds > 0 ? (latest.fraction - first.fraction) / seconds : nil
+    }
+
+    private func fillingSpeed(_ movedAt: Date) -> Double {
+        if let measuredSpeed { return measuredSpeed }
+        guard !wasInterrupted else { return 0 }
+        if let expectedSeconds, expectedSeconds > 0 { return 1 / expectedSeconds }
+        // 初めての回。準備の時間も含むため、実際より遅めになる。
+        let elapsed = movedAt.timeIntervalSince(startedAt)
+        return elapsed > 0 ? position / elapsed : 0
     }
 
     private func remaining(at now: Date) -> Double? {
-        if let first, let latest, latest.fraction > first.fraction {
-            let wholeSeconds = latest.date.timeIntervalSince(first.date) / (latest.fraction - first.fraction)
-            return wholeSeconds * (1 - latest.fraction)
-        }
+        if let measuredSpeed { return (1 - fraction(at: now)) / measuredSpeed }
         guard !wasInterrupted, let expectedSeconds else { return nil }
         let rest = expectedSeconds - now.timeIntervalSince(startedAt)
         return rest > 0 ? rest : nil
@@ -229,5 +282,14 @@ struct ProgressEstimates {
     private func record(_ ratio: Double, key: String) {
         // 1回だけの極端な値で、次の目安が使えなくなるのを防ぐ。
         defaults.set(Array((samples(key) + [min(max(ratio, 0.1), 10)]).suffix(Self.maxSamples)), forKey: key)
+    }
+}
+
+// MARK: - クラウドへの切り替えの確認（FR-04）
+
+enum CloudSwitchText {
+    static func message(cost: String, autoSummarize: Bool) -> String {
+        "録音の音声データをGoogleのサーバーに送信し、最初から文字起こしします。費用は\(cost)"
+            + (autoSummarize ? "＋要約" : "") + "です。ここまでの結果は使いません。"
     }
 }

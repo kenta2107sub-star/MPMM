@@ -61,12 +61,6 @@ struct TranscriptionMethodSheetView: View {
         return "未計測"
     }
 
-    private var cloudCostText: String {
-        let yen = TranscriptionEstimator.estimateCloudCostJPY(forDurationSeconds: durationSeconds)
-        let rounded = max(1, Int(yen.rounded(.up)))
-        return "約\(rounded)円"
-    }
-
     private var isFirstCloudUse: Bool {
         !UserDefaults.standard.bool(forKey: "hasUsedCloudTranscription")
     }
@@ -88,7 +82,7 @@ struct TranscriptionMethodSheetView: View {
                 methodCard(.onDevice(time: onDeviceEstimateText, autoSummarize: AutoSummarizeService.isEnabled), isPrimary: true) {
                     select(.onDevice)
                 }
-                methodCard(.cloud(cost: cloudCostText, autoSummarize: AutoSummarizeService.isEnabled), isPrimary: false) {
+                methodCard(.cloud(cost: TranscriptionEstimator.cloudCostText(forDurationSeconds: durationSeconds), autoSummarize: AutoSummarizeService.isEnabled), isPrimary: false) {
                     if isFirstCloudUse { showCloudConfirm = true } else { select(.cloud) }
                 }
             }

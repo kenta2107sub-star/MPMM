@@ -49,6 +49,10 @@ enum TranscriptionEstimator {
         return (inputCostUSD + outputCostUSD) * 160
     }
 
+    static func cloudCostText(forDurationSeconds duration: Double) -> String {
+        "約\(max(1, Int(estimateCloudCostJPY(forDurationSeconds: duration).rounded(.up))))円"
+    }
+
     private static func loadSamples() -> [OnDeviceSample] {
         guard let data = UserDefaults.standard.data(forKey: sampleKey),
               let samples = try? JSONDecoder().decode([OnDeviceSample].self, from: data) else {
