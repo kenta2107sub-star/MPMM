@@ -44,6 +44,24 @@ enum SummaryFormat: String, CaseIterable, Identifiable {
         """
     }
 
+    /// 音声から直接まとめる（FR-23）。見出しは、文字起こしから作るときと同じにする。
+    var audioPrompt: String {
+        let form = template.map {
+            """
+            【形式】内容の種類にかかわらず、必ず次の見出しと順番でまとめてください。見出しを足したり省いたりしないでください。
+
+            \($0.replacingOccurrences(of: "文字起こしの中で", with: "話の中で"))
+            """
+        } ?? Self.standardRules
+        return """
+        添付した音声を聞いて内容を分析し、適切な形式でまとめてください。発言をそのまま書き起こした文章は付けず、まとめだけを書いてください。
+
+        【重要】聞き取りにくい箇所は、前後の文脈・話の流れから正しい意味を推測してください。話に出ていないことは書かないでください。
+
+        \(form)
+        """
+    }
+
     // 長い文字起こしを分けて要約した後、1つにまとめる。
     func mergePrompt(_ summaries: String) -> String {
         guard let template else { return Self.standardMergePrompt(summaries) }
@@ -118,6 +136,15 @@ enum SummaryFormat: String, CaseIterable, Identifiable {
         【重要】文字起こしは自動生成のため、誤変換・不自然な語句・意味の通らない表現が含まれる場合があります。
         前後の文脈・話の流れから正しい意味を推測し、内容が成立するよう補完した上でまとめてください。
 
+        \(standardRules)
+
+        ---
+        【文字起こしテキスト】
+        \(text)
+        """
+    }
+
+    private static let standardRules = """
         【判定ルール】以下の6種類から最も適切なものを1つ選んでまとめてください。
         - 複数人の議論・質疑応答・意思決定が含まれる → 「会議・ミーティング」
         - 手順・操作・やり方の説明が中心 → 「作業説明」
@@ -229,12 +256,7 @@ enum SummaryFormat: String, CaseIterable, Identifiable {
 
         ## 補足・気になる点
         - 補足事項（なければ「なし」と記載）
-
-        ---
-        【文字起こしテキスト】
-        \(text)
         """
-    }
 
     private static func standardMergePrompt(_ summaries: String) -> String {
         """

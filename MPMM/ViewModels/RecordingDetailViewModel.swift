@@ -80,10 +80,13 @@ class RecordingDetailViewModel: ObservableObject {
     @Published var transcriptionError: TranscriptionDetailError? = nil
     @Published var summaryError: SummaryDetailError? = nil
     @Published var showMethodSheet: Bool = false
+    /// 方式選択シートを「議事録だけ」（FR-23）で開くか。
+    private(set) var opensMinutesOnly = false
     @Published var showAPIKeyAlert: Bool = false
 
     private let transcribeOnDevice: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
     private let transcribeInCloud: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
+    private let makeMinutes: @MainActor (UUID, NSManagedObjectContext) async throws -> Void
     private let stopOnDevice: @MainActor (UUID) -> Bool
     private let hasAPIKey: @MainActor () -> Bool
     private let autoSummarize: @MainActor (NSManagedObjectContext) async -> Void
@@ -96,6 +99,9 @@ class RecordingDetailViewModel: ObservableObject {
         transcribeInCloud: @escaping @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
             try await CloudTranscriptionService.shared.transcribe(recordingId: $0, context: $1)
         },
+        makeMinutes: @escaping @MainActor (UUID, NSManagedObjectContext) async throws -> Void = {
+            try await CloudTranscriptionService.shared.transcribe(recordingId: $0, context: $1, minutesOnly: true)
+        },
         stopOnDevice: @escaping @MainActor (UUID) -> Bool = { TranscriptionService.shared.stop(recordingId: $0) },
         hasAPIKey: @escaping @MainActor () -> Bool = { CloudTranscriptionService.hasAPIKey },
         autoSummarize: @escaping @MainActor (NSManagedObjectContext) async -> Void = {
@@ -107,6 +113,7 @@ class RecordingDetailViewModel: ObservableObject {
     ) {
         self.transcribeOnDevice = transcribeOnDevice
         self.transcribeInCloud = transcribeInCloud
+        self.makeMinutes = makeMinutes
         self.stopOnDevice = stopOnDevice
         self.hasAPIKey = hasAPIKey
         self.autoSummarize = autoSummarize
@@ -114,20 +121,21 @@ class RecordingDetailViewModel: ObservableObject {
     }
 
     // MARK: - 文字起こし方式選択（FR-16）
-    func presentMethodSheet() {
+    func presentMethodSheet(minutesOnly: Bool = false) {
+        opensMinutesOnly = minutesOnly
         showMethodSheet = true
     }
 
     // MARK: - 文字起こし（FR-04 / FR-17）
     func startTranscription(method: TranscriptionMethod, recordingId: UUID, context: NSManagedObjectContext) async {
+        if method == .minutesOnly { return await startMinutes(recordingId: recordingId, context: context) }
         transcriptionError = nil
         summaryError = nil  // 前の文章の要約の失敗。残すと、やり直しの後も要約タブに出続ける。
         isTranscribing = true
         do {
-            switch method {
-            case .onDevice:
+            if method == .onDevice {
                 try await transcribeOnDevice(recordingId, context)
-            case .cloud:
+            } else {
                 try await transcribeInCloud(recordingId, context)
             }
         } catch is CancellationError {
@@ -160,6 +168,22 @@ class RecordingDetailViewModel: ObservableObject {
         guard hasAPIKey() else { showAPIKeyAlert = true; return }
         guard stopOnDevice(recordingId) else { return }
         await startTranscription(method: .cloud, recordingId: recordingId, context: context)
+    }
+
+    // MARK: - 議事録だけ（FR-23）
+    // 送信までの準備だけを待つ。進み具合・結果・失敗の理由は、保存された録音の状態から出す。
+    private func startMinutes(recordingId: UUID, context: NSManagedObjectContext) async {
+        transcriptionError = nil
+        summaryError = nil
+        isSummarizing = true
+        do {
+            try await makeMinutes(recordingId, context)
+        } catch CloudTranscriptionError.apiKeyMissing {
+            showAPIKeyAlert = true
+        } catch {
+            print("[FR-23] Failed to prepare minutes")
+        }
+        isSummarizing = false
     }
 
     // MARK: - 要約（FR-05）

@@ -136,7 +136,9 @@ struct RecordingDetailView: View {
             Button("作り直す") { summarize(as: format) }
             Button("キャンセル", role: .cancel) {}
         } message: { _ in
-            Text("今の要約は置き換わります。文字起こしの文章をGoogleのサーバーに送信し、料金がかかります。")
+            Text(hasTranscript
+                 ? "今の要約は置き換わります。文字起こしの文章をGoogleのサーバーに送信し、料金がかかります。"
+                 : MinutesText.remakeMessage(cost: TranscriptionEstimator.minutesCostText(forDurationSeconds: recording.duration)))
         }
         // 方式選択シートが閉じ終わる前はアラートを表示できないため、onDismissまで待つ。
         .sheet(isPresented: $viewModel.showMethodSheet, onDismiss: {
@@ -148,15 +150,18 @@ struct RecordingDetailView: View {
             TranscriptionMethodSheetView(
                 durationSeconds: recording.duration,
                 dismissLabel: "キャンセル",
-                initialFormat: summaryFormat
+                initialFormat: summaryFormat,
+                offersMinutesOnly: !hasTranscript,
+                initialMinutesOnly: viewModel.opensMinutesOnly
             ) { method, format in
                 if let format, let id = recording.id {
                     SummaryFormatStore().choose(format, for: id)
                     summaryFormat = format
                 }
-                if method == .cloud, !CloudTranscriptionService.hasAPIKey {
+                if method != .onDevice, !CloudTranscriptionService.hasAPIKey {
                     needsAPIKey = true
                 } else if let id = recording.id {
+                    if method == .minutesOnly { selectedTab = 1 }
                     Task { await viewModel.startTranscription(method: method, recordingId: id, context: viewContext) }
                 }
             }
@@ -167,10 +172,14 @@ struct RecordingDetailView: View {
     private func chooseInitialTab() {
         guard !didChooseTab else { return }
         didChooseTab = true
-        let hasTranscript = transcription?.text?.isEmpty == false
         let hasSummary = summary?.text?.isEmpty == false
+        let didFail = recording.statusEnum == .error
+        // 議事録だけの後（FR-23）の文字起こしの失敗は、文章がないため「エラー」になる。
+        let didFailTranscript = didFail && !hasTranscript && !isMinutesOnly
         let didFailRedo = recording.statusEnum == .transcribed && recording.lastErrorDetail != nil
-        if (hasSummary && !didFailRedo) || recording.statusEnum == .summarizing || (recording.statusEnum == .error && hasTranscript) { selectedTab = 1 }
+        if (hasSummary && !didFailRedo && !didFailTranscript) || recording.statusEnum == .summarizing || (didFail && !didFailTranscript) {
+            selectedTab = 1
+        }
     }
 
     // MARK: - Toolbar
@@ -193,7 +202,7 @@ struct RecordingDetailView: View {
                 if transcription?.text?.isEmpty == false, !isTranscribing {
                     Button("文字起こしを編集", systemImage: "pencil") { isEditingTranscription = true }
                 }
-                if summary?.text?.isEmpty == false, transcription?.text?.isEmpty == false, !isWorking {
+                if summary?.text?.isEmpty == false, !isWorking {
                     Menu("別の形式で作り直す", systemImage: "arrow.triangle.2.circlepath") {
                         ForEach(SummaryFormat.allCases) { format in
                             Button(format.name) { remakeFormat = format }
@@ -255,7 +264,7 @@ struct RecordingDetailView: View {
             workingPanel(.transcribing)
         } else if let error = viewModel.transcriptionError, transcription?.text?.isEmpty != false {
             errorPanel(title: "文字起こしできませんでした", detail: error.message, retry: error.canRetry ? { viewModel.presentMethodSheet() } : nil)
-        } else if recording.statusEnum == .error, transcription?.text?.isEmpty != false {
+        } else if recording.statusEnum == .error, !hasTranscript, !isMinutesOnly {
             // FR-15 エラー①：音声を読めない録音（0秒）は、再試行しても成功しない。
             errorPanel(title: "文字起こしできませんでした", detail: recording.lastErrorDetail ?? "もう一度試してください。",
                        retry: recording.duration > 0 ? { viewModel.presentMethodSheet() } : nil)
@@ -275,13 +284,19 @@ struct RecordingDetailView: View {
             }
             .textSelection(.enabled)
         } else {
-            StatePanel(symbol: "text.bubble", title: "まだ文字起こししていません", message: "録音を文字にすると、要約も作れます。") {
-                Button("文字起こしを始める") { viewModel.presentMethodSheet() }.buttonStyle(.mpmmPrimary)
+            // 議事録を作っている間に始めると、同じ録音の送信が2つになる（FR-23）。
+            StatePanel(symbol: "text.bubble", title: "まだ文字起こししていません",
+                       message: isWorking ? "議事録ができた後に、文字起こしもできます。"
+                           : summary?.text?.isEmpty == false ? "発言を文字で確かめられます。" : "録音を文字にすると、要約も作れます。") {
+                Button("文字起こしを始める") { viewModel.presentMethodSheet() }.buttonStyle(.mpmmPrimary).disabled(isWorking)
             }
         }
     }
 
     // MARK: - 要約タブ（FR-05 / MarkdownUI）
+
+    private var hasTranscript: Bool { transcription?.text?.isEmpty == false }
+    private var isMinutesOnly: Bool { MinutesOnlyStore().contains(recording.id) }
 
     private var isTranscribing: Bool { viewModel.isTranscribing || recording.statusEnum == .transcribing }
 
@@ -294,7 +309,13 @@ struct RecordingDetailView: View {
             summaryFormat = format
             selectedTab = 1
         }
-        Task { await viewModel.startSummarization(recordingId: id, context: viewContext) }
+        Task {
+            if hasTranscript {
+                await viewModel.startSummarization(recordingId: id, context: viewContext)
+            } else {
+                await viewModel.startTranscription(method: .minutesOnly, recordingId: id, context: viewContext)
+            }
+        }
     }
 
     @ViewBuilder
@@ -307,6 +328,10 @@ struct RecordingDetailView: View {
                   summary?.text?.isEmpty != false {
             // 裏で始まった要約の失敗はviewModelに届かないため、保存された状態から表示する（FR-05）。
             errorPanel(title: "要約できませんでした", detail: recording.lastErrorDetail ?? "もう一度試してください。", retry: { summarize() })
+        } else if recording.statusEnum == .error, isMinutesOnly, summary?.text?.isEmpty != false {
+            // やり直しも音声を送って料金がかかるため、費用の出るシートを開く（FR-23）。
+            errorPanel(title: "要約できませんでした", detail: recording.lastErrorDetail ?? "もう一度試してください。",
+                       retry: { viewModel.presentMethodSheet(minutesOnly: true) })
         } else if let text = summary?.text, !text.isEmpty {
             // 「文字起こし済み」のときの理由は、文字起こしのやり直しの失敗（FR-17）。
             if recording.statusEnum == .summarized, let detail = recording.lastErrorDetail { remakeNotice(detail) }
@@ -333,8 +358,9 @@ struct RecordingDetailView: View {
                 }
             }
         } else {
-            StatePanel(symbol: "text.badge.star", title: "まだ要約できません", message: "先に文字起こしが必要です。") {
-                Button("文字起こしを始める") { viewModel.presentMethodSheet() }.buttonStyle(.mpmmPrimary)
+            StatePanel(symbol: "text.badge.star", title: "まだ要約していません", message: "文字起こしを残さずに、音声から議事録だけを作れます。") {
+                Button("議事録だけを作る") { viewModel.presentMethodSheet(minutesOnly: true) }.buttonStyle(.mpmmPrimary)
+                    .disabled(recording.duration <= 0)
             }
         }
     }
@@ -450,7 +476,8 @@ struct RecordingDetailView: View {
 
     private func workingPanel(_ status: RecordingStatus) -> some View {
         VStack(spacing: 24) {
-            ProcessSteps(status: status, includesSummary: status == .summarizing || AutoSummarizeService.isEnabled)
+            ProcessSteps(status: status, includesSummary: status == .summarizing || AutoSummarizeService.isEnabled,
+                         includesTranscript: status == .transcribing || hasTranscript)
             // FR-22：待つ間の目安は時間で進むため、1秒ごとに読み直す。
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                 let reading = recording.id.flatMap { progress.reading(for: $0, status: status, at: timeline.date) }

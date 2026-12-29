@@ -163,6 +163,8 @@ class RecordingViewModel: ObservableObject {
                     // 要約への連鎖はCloudTranscriptionService.handleSuccess内で判定する（FR-18参照）。
                     // アプリがアクティブな場合はそこで連鎖実行され、そうでない場合はアプリが前面に戻ったときのFR-18に委ねられる
                     try await CloudTranscriptionService.shared.transcribe(recordingId: recordingId, context: context)
+                case .minutesOnly:
+                    try await CloudTranscriptionService.shared.transcribe(recordingId: recordingId, context: context, minutesOnly: true)
                 }
             } catch {
                 print("[Background Processing Error]: \(error.localizedDescription)")

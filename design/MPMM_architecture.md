@@ -314,6 +314,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │       ├── RecordingStatusTests.swift
 │       ├── ScreenLogicTests.swift     # 画面の文章と操作の判断
 │       ├── SummaryFormatTests.swift   # 要約の3つの形式と作り直し
+│       ├── MinutesOnlyTests.swift     # 議事録だけの作成（FR-23）
 │       ├── ProcessingProgressTests.swift # 進み具合の計算と、処理とのつながり
 │       ├── UsageTrackerTests.swift
 │       └── RecordingRecoveryServiceTests.swift
@@ -468,9 +469,11 @@ iOSアプリのため `.env` ファイルは使用しない。シークレット
 | `lastSummaryFormat` | String | 前回選んだ要約の形式（FR-05） |
 | `summaryFormats` | [String: String] | recordingId→選んだ要約の形式。もうない録音の分は起動時に消す（FR-05） |
 | `partialTranscripts` | [String] | Geminiの返事が途中で切れ、途中までの文字起こしを保存した録音のrecordingId。もうない録音の分は起動時に消す（FR-17） |
+| `minutesOnlyRecordings` | [String] | 最後に「議事録だけ」で処理した録音のrecordingId。送信の結果を要約として保存するかを決める。もうない録音の分は起動時に消す（FR-23） |
+| `lastMinutesOnly` | Bool | 録音停止直後の方式選択シートで、前回「議事録だけ」を選んだか（FR-23） |
 | `cloudTranscriptionPendingTasks` | [String: String] | background URLSessionのtaskIdentifier→recordingId対応表。プロセス終了をまたいで結果を紐づけるために永続化する（FR-17） |
 | `cloudProgressRuns` | Data | クラウド方式で処理中の録音の進み具合。終わった分と、起動時に送信が残っていない分は消す（FR-22） |
-| `cloudWaitRatios` / `summaryCallRatios` | [Double] | 返事を待った実際の時間と、仮の式の時間との比（直近5回）。残り時間の目安に使う（FR-22） |
+| `cloudWaitRatios` / `minutesWaitRatios` / `summaryCallRatios` | [Double] | 返事を待った実際の時間と、仮の式の時間との比（直近5回）。残り時間の目安に使う（FR-22） |
 
 > ⚠️ 文字起こしモデルは `openai_whisper-large-v3_turbo` にコード上で固定しており、UserDefaultsのキーも設定UIも持たない（「作らないこと」参照）。
 

@@ -174,13 +174,16 @@ struct CloudProgress: Codable, Equatable {
 
     let durationSeconds: Double
     let expectedWaitSeconds: Double
+    /// 議事録だけ（FR-23）。この項目がない、前の版で保存した値も読めるようにする。
+    let minutesOnly: Bool?
     private(set) var sentFraction = 0.0
     private(set) var sendingSince: Date?
     private(set) var sentAt: Date?
     /// 裏に回った回は、送信が終わった時刻が正確でないため、目安の学習に使わない。
     private(set) var wasInterrupted = false
 
-    init(durationSeconds: Double, expectedWaitSeconds: Double) {
+    init(durationSeconds: Double, expectedWaitSeconds: Double, minutesOnly: Bool = false) {
+        self.minutesOnly = minutesOnly
         self.durationSeconds = durationSeconds
         self.expectedWaitSeconds = expectedWaitSeconds
     }
@@ -248,6 +251,7 @@ struct SummaryProgress: Equatable {
 /// 最初は仮の式で出し、実際の時間との比（直近5回の平均）で直していく。
 struct ProgressEstimates {
     private static let cloudKey = "cloudWaitRatios"
+    private static let minutesKey = "minutesWaitRatios"
     private static let summaryKey = "summaryCallRatios"
     private static let maxSamples = 5
     var defaults = UserDefaults.standard
@@ -256,16 +260,17 @@ struct ProgressEstimates {
     private static func baseCloudWait(_ durationSeconds: Double) -> Double { 10 + max(durationSeconds, 0) * 0.03 }
     private static func baseSummaryCall(_ characters: Int) -> Double { 8 + Double(characters) / 3000 }
 
-    func cloudWait(durationSeconds: Double) -> Double {
-        Self.baseCloudWait(durationSeconds) * ratio(Self.cloudKey)
+    // 議事録だけ（FR-23）は返事が短く、文字起こしと待ち時間が違うため、分けて覚える。
+    func cloudWait(durationSeconds: Double, minutesOnly: Bool = false) -> Double {
+        Self.baseCloudWait(durationSeconds) * ratio(minutesOnly ? Self.minutesKey : Self.cloudKey)
     }
 
     func summaryCall(characters: Int) -> Double {
         Self.baseSummaryCall(characters) * ratio(Self.summaryKey)
     }
 
-    func recordCloudWait(_ seconds: Double, durationSeconds: Double) {
-        record(seconds / Self.baseCloudWait(durationSeconds), key: Self.cloudKey)
+    func recordCloudWait(_ seconds: Double, durationSeconds: Double, minutesOnly: Bool = false) {
+        record(seconds / Self.baseCloudWait(durationSeconds), key: minutesOnly ? Self.minutesKey : Self.cloudKey)
     }
 
     func recordSummaryCall(_ seconds: Double, characters: Int) {
@@ -291,5 +296,13 @@ enum CloudSwitchText {
     static func message(cost: String, autoSummarize: Bool) -> String {
         "録音の音声データをGoogleのサーバーに送信し、最初から文字起こしします。費用は\(cost)"
             + (autoSummarize ? "＋要約" : "") + "です。ここまでの結果は使いません。"
+    }
+}
+
+// MARK: - 議事録だけの作り直しの確認（FR-23）
+
+enum MinutesText {
+    static func remakeMessage(cost: String) -> String {
+        "今の要約は置き換わります。録音の音声データをもう一度Googleのサーバーに送信します。費用は\(cost)です。"
     }
 }

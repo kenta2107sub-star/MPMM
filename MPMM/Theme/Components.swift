@@ -70,12 +70,15 @@ struct ProcessSteps: View {
     let status: RecordingStatus
     /// 続けて要約する設定でなければ、「要約」を出さない。待っても始まらないため。
     var includesSummary = true
+    /// 議事録だけ（FR-23）なら、「文字起こし」を出さない。
+    var includesTranscript = true
 
-    private var current: Int { status == .summarizing ? 2 : 1 }
+    private var names: [String] { ["録音"] + (includesTranscript ? ["文字起こし"] : []) + (includesSummary ? ["要約"] : []) }
+    private var current: Int { status == .summarizing ? names.count - 1 : 1 }
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(Array((["録音", "文字起こし"] + (includesSummary ? ["要約"] : [])).enumerated()), id: \.offset) { index, name in
+            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
                 if index > 0 {
                     Rectangle()
                         .fill(index <= current ? MPMMTheme.accent : MPMMTheme.border)
@@ -130,33 +133,44 @@ struct ProgressMeter: View {
     }
 }
 
+// MARK: - 横に並べた選択肢
+
+struct ChoiceRow<Value: Hashable>: View {
+    let choices: [(value: Value, name: String)]
+    @Binding var selection: Value
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            ForEach(choices, id: \.value) { choice in
+                let isSelected = choice.value == selection
+                Button { selection = choice.value } label: {
+                    Text(choice.name)
+                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? MPMMTheme.textPrimary : MPMMTheme.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(MPMMTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium)
+                                .strokeBorder(isSelected ? MPMMTheme.accent : MPMMTheme.border, lineWidth: isSelected ? 2 : 1)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+    }
+}
+
 // MARK: - 要約の形式の選択（FR-05）
 
 struct SummaryFormatPicker: View {
     @Binding var selection: SummaryFormat
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                ForEach(SummaryFormat.allCases) { format in
-                    let isSelected = format == selection
-                    Button { selection = format } label: {
-                        Text(format.name)
-                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? MPMMTheme.textPrimary : MPMMTheme.textSecondary)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(MPMMTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: MPMMTheme.radiusMedium)
-                                    .strokeBorder(isSelected ? MPMMTheme.accent : MPMMTheme.border, lineWidth: isSelected ? 2 : 1)
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
+            ChoiceRow(choices: SummaryFormat.allCases.map { ($0, $0.name) }, selection: $selection)
             Text(selection.explanation)
                 .font(.footnote)
                 .foregroundStyle(MPMMTheme.textSecondary)

@@ -35,6 +35,19 @@ struct TranscriptionMethodCard: Equatable {
             button: "クラウドで実行"
         )
     }
+
+    // FR-23
+    static func minutesOnly(cost: String) -> Self {
+        .init(
+            title: "クラウド（Gemini）", time: "1〜2分", cost: cost,
+            notes: [
+                .init(symbol: "arrow.up.circle", text: "録音の音声データがGoogleのサーバーに送信されます"),
+                .init(symbol: "text.badge.minus", text: "文字起こしの文章は残りません。必要になったら、後から文字起こしできます"),
+                .init(symbol: "exclamationmark.triangle", text: "処理中にアプリを上へ払って終了すると、失敗することがあります")
+            ],
+            button: "議事録を作る"
+        )
+    }
 }
 
 struct TranscriptionMethodSheetView: View {
@@ -45,6 +58,10 @@ struct TranscriptionMethodSheetView: View {
     var recentNames: [String] = []
     /// FR-05：最初に選ばれている、要約の形式。
     var initialFormat = SummaryFormatStore().format(for: nil)
+    /// FR-23：文字起こしの文章がすでにあれば、そこから要約するほうが安いため出さない。
+    var offersMinutesOnly = true
+    /// nilなら、前回の選択から始めて、選んだものを次回のために覚える。
+    var initialMinutesOnly: Bool? = nil
     /// 要約の形式は、自動要約がオフで選ばなかったときはnil。
     let onSelect: (TranscriptionMethod, SummaryFormat?) -> Void
 
@@ -52,6 +69,13 @@ struct TranscriptionMethodSheetView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showCloudConfirm = false
     @State private var chosenFormat: SummaryFormat?
+    @State private var chosenMinutesOnly: Bool?
+
+    private static let lastMinutesOnlyKey = "lastMinutesOnly"
+    private var minutesOnly: Bool {
+        offersMinutesOnly && (chosenMinutesOnly ?? initialMinutesOnly ?? UserDefaults.standard.bool(forKey: Self.lastMinutesOnlyKey))
+    }
+    @MainActor private var showsFormat: Bool { minutesOnly || AutoSummarizeService.isEnabled }
 
     private var onDeviceEstimateText: String {
         if let seconds = TranscriptionEstimator.estimateOnDeviceSeconds(forDurationSeconds: durationSeconds) {
@@ -73,17 +97,30 @@ struct TranscriptionMethodSheetView: View {
                     header("録音の名前", showsDismiss: true)
                     nameField(name)
                 }
-                if AutoSummarizeService.isEnabled {
-                    header("要約の形式", showsDismiss: name == nil)
+                if offersMinutesOnly {
+                    header("作るもの", showsDismiss: name == nil)
+                    ChoiceRow(
+                        choices: [(false, AutoSummarizeService.isEnabled ? "文字起こしと議事録" : "文字起こし"), (true, "議事録だけ")],
+                        selection: Binding { minutesOnly } set: { chosenMinutesOnly = $0 }
+                    )
+                }
+                if showsFormat {
+                    header("要約の形式", showsDismiss: name == nil && !offersMinutesOnly)
                     SummaryFormatPicker(selection: format)
                 }
-                header("文字起こしの方法", showsDismiss: name == nil && !AutoSummarizeService.isEnabled)
+                header(minutesOnly ? "議事録の作り方" : "文字起こしの方法", showsDismiss: name == nil && !offersMinutesOnly && !showsFormat)
 
-                methodCard(.onDevice(time: onDeviceEstimateText, autoSummarize: AutoSummarizeService.isEnabled), isPrimary: true) {
-                    select(.onDevice)
-                }
-                methodCard(.cloud(cost: TranscriptionEstimator.cloudCostText(forDurationSeconds: durationSeconds), autoSummarize: AutoSummarizeService.isEnabled), isPrimary: false) {
-                    if isFirstCloudUse { showCloudConfirm = true } else { select(.cloud) }
+                if minutesOnly {
+                    methodCard(.minutesOnly(cost: TranscriptionEstimator.minutesCostText(forDurationSeconds: durationSeconds)), isPrimary: true) {
+                        if isFirstCloudUse { showCloudConfirm = true } else { select(.minutesOnly) }
+                    }
+                } else {
+                    methodCard(.onDevice(time: onDeviceEstimateText, autoSummarize: AutoSummarizeService.isEnabled), isPrimary: true) {
+                        select(.onDevice)
+                    }
+                    methodCard(.cloud(cost: TranscriptionEstimator.cloudCostText(forDurationSeconds: durationSeconds), autoSummarize: AutoSummarizeService.isEnabled), isPrimary: false) {
+                        if isFirstCloudUse { showCloudConfirm = true } else { select(.cloud) }
+                    }
                 }
             }
             .padding(.horizontal, 20)
@@ -92,13 +129,13 @@ struct TranscriptionMethodSheetView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(MPMMTheme.surface.ignoresSafeArea())
-        .presentationDetents(name == nil && !AutoSummarizeService.isEnabled ? [.fraction(0.74), .large] : [.large])
+        .presentationDetents(name == nil && !offersMinutesOnly && !showsFormat ? [.fraction(0.74), .large] : [.large])
         .presentationDragIndicator(.visible)
         .alert("音声データをGoogleに送信します", isPresented: $showCloudConfirm) {
-            Button("同意して実行") { select(.cloud) }
+            Button("同意して実行") { select(minutesOnly ? .minutesOnly : .cloud) }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text("クラウド文字起こしでは、録音の音声ファイルがGemini APIに送信されます。この確認は初回のみ表示されます。")
+            Text((minutesOnly ? "" : "クラウド文字起こしでは、") + "録音の音声ファイルがGemini APIに送信されます。この確認は初回のみ表示されます。")
         }
     }
 
@@ -193,10 +230,13 @@ struct TranscriptionMethodSheetView: View {
 
     @MainActor
     private func select(_ method: TranscriptionMethod) {
-        if method == .cloud {
+        if method != .onDevice {
             UserDefaults.standard.set(true, forKey: "hasUsedCloudTranscription")
         }
-        onSelect(method, AutoSummarizeService.isEnabled ? format.wrappedValue : nil)
+        if offersMinutesOnly, initialMinutesOnly == nil {
+            UserDefaults.standard.set(minutesOnly, forKey: Self.lastMinutesOnlyKey)
+        }
+        onSelect(method, showsFormat ? format.wrappedValue : nil)
         dismiss()
     }
 }

@@ -8,6 +8,8 @@ import Foundation
 enum TranscriptionMethod {
     case onDevice
     case cloud
+    /// 文字起こしを残さず、音声から議事録だけを作る（FR-23）。
+    case minutesOnly
 }
 
 struct OnDeviceSample: Codable {
@@ -50,8 +52,15 @@ enum TranscriptionEstimator {
     }
 
     static func cloudCostText(forDurationSeconds duration: Double) -> String {
-        "約\(max(1, Int(estimateCloudCostJPY(forDurationSeconds: duration).rounded(.up))))円"
+        costText(estimateCloudCostJPY(forDurationSeconds: duration))
     }
+
+    // MARK: - 議事録だけの概算費用（FR-23）。出力は録音の長さによらず、約2,000トークンとみなす
+    static func minutesCostText(forDurationSeconds duration: Double) -> String {
+        costText((duration * 32 / 1_000_000 * 0.30 + 2_000 / 1_000_000 * 2.50) * 160)
+    }
+
+    private static func costText(_ yen: Double) -> String { "約\(max(1, Int(yen.rounded(.up))))円" }
 
     private static func loadSamples() -> [OnDeviceSample] {
         guard let data = UserDefaults.standard.data(forKey: sampleKey),

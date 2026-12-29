@@ -40,7 +40,7 @@ final class ProcessingProgressTracker: ObservableObject {
     func reading(for recordingId: UUID, status: RecordingStatus, at date: Date) -> ProgressReading? {
         switch (runs[recordingId], status) {
         case (.onDevice(let run), .transcribing): return run.reading(at: date)
-        case (.cloud(let run), .transcribing): return run.reading(at: date)
+        case (.cloud(let run), .transcribing), (.cloud(let run), .summarizing): return run.reading(at: date)
         case (.summary(let run), .summarizing): return run.reading(at: date)
         default: return nil
         }
@@ -103,11 +103,13 @@ final class ProcessingProgressTracker: ObservableObject {
         runs[recordingId] = nil
     }
 
-    // MARK: - クラウド（FR-17）
+    // MARK: - クラウド（FR-17・FR-23）
 
-    func startCloud(_ recordingId: UUID, durationSeconds: Double) {
+    func startCloud(_ recordingId: UUID, durationSeconds: Double, minutesOnly: Bool = false) {
         runs[recordingId] = .cloud(CloudProgress(
-            durationSeconds: durationSeconds, expectedWaitSeconds: estimates.cloudWait(durationSeconds: durationSeconds)
+            durationSeconds: durationSeconds,
+            expectedWaitSeconds: estimates.cloudWait(durationSeconds: durationSeconds, minutesOnly: minutesOnly),
+            minutesOnly: minutesOnly
         ))
         saveCloudRuns()
     }
@@ -123,11 +125,13 @@ final class ProcessingProgressTracker: ObservableObject {
         saveCloudRuns()
     }
 
-    /// succeededは、最後まで文字起こしできたとき。失敗や途中で切れた返事の時間は、目安に使わない。
+    /// succeededは、最後まで返事を受け取れたとき。失敗や途中で切れた返事の時間は、目安に使わない。
     func finishCloud(_ recordingId: UUID, succeeded: Bool) {
         guard case .cloud(let progress) = runs[recordingId] else { return }
         if succeeded, !progress.wasInterrupted, let sentAt = progress.sentAt {
-            estimates.recordCloudWait(now().timeIntervalSince(sentAt), durationSeconds: progress.durationSeconds)
+            estimates.recordCloudWait(
+                now().timeIntervalSince(sentAt), durationSeconds: progress.durationSeconds, minutesOnly: progress.minutesOnly == true
+            )
         }
         runs[recordingId] = nil
         saveCloudRuns()

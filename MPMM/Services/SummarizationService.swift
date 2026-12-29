@@ -132,18 +132,7 @@ class SummarizationService {
 
             await context.perform {
                 guard let recording = self.fetchRecording(recordingId, context: context) else { return }
-                if let existing = Summary.fetch(for: recordingId, context: context) {
-                    existing.text = summaryText
-                    existing.createdAt = Date()
-                } else {
-                    let s = Summary(context: context)
-                    s.id = UUID()
-                    s.recordingId = recordingId
-                    s.text = summaryText
-                    s.createdAt = Date()
-                }
-                recording.status = RecordingStatus.summarized.rawValue
-                recording.lastErrorDetail = nil
+                recording.finishSummary(summaryText, in: context)
                 try? context.save()
             }
         } catch let error as SummarizationError {
@@ -250,19 +239,19 @@ class SummarizationService {
     }
 
     // MARK: - ヘルパー
-    // 作り直しの失敗では、今の要約をそのまま読めるよう「要約済み」に戻す。理由は残し、SCR-02で伝える（FR-05）。
     private func recordFailure(_ detail: String, recordingId: UUID, context: NSManagedObjectContext) async {
-        let hasSummary = await context.perform { Summary.fetch(for: recordingId, context: context)?.text?.isEmpty == false }
-        await updateStatus(hasSummary ? .summarized : .error, detail: detail, recordingId: recordingId, context: context)
+        await context.perform {
+            self.fetchRecording(recordingId, context: context)?.failSummary(detail, in: context)
+            try? context.save()
+        }
     }
 
-    // detailを指定した場合はRecording.lastErrorDetailに保存する（コードレビュー🟡1対応）。
-    // 指定しない場合（既定値nil）はエラー以外の状態への遷移とみなし、前回のエラー詳細をクリアする
-    private func updateStatus(_ status: RecordingStatus, detail: String? = nil, recordingId: UUID, context: NSManagedObjectContext) async {
+    // エラー以外の状態への遷移では、前回のエラー詳細を消す。
+    private func updateStatus(_ status: RecordingStatus, recordingId: UUID, context: NSManagedObjectContext) async {
         await context.perform {
             guard let recording = self.fetchRecording(recordingId, context: context) else { return }
             recording.status = status.rawValue
-            recording.lastErrorDetail = detail
+            recording.lastErrorDetail = nil
             try? context.save()
         }
     }

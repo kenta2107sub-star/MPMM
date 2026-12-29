@@ -75,6 +75,7 @@
 		A1C0F1A2B3C4D5E6F7081962 /* SummaryFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081961 /* SummaryFormat.swift */; };
 		A1C0F1A2B3C4D5E6F7081982 /* ProcessingProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081981 /* ProcessingProgress.swift */; };
 		A1C0F1A2B3C4D5E6F7081972 /* SummaryFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081971 /* SummaryFormatTests.swift */; };
+		A1C0F1A2B3C4D5E6F70819B2 /* MinutesOnlyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F70819B1 /* MinutesOnlyTests.swift */; };
 		A1C0F1A2B3C4D5E6F7081992 /* ProcessingProgressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0F1A2B3C4D5E6F7081991 /* ProcessingProgressTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -137,6 +138,7 @@
 
 /* Begin PBXFileReference section */
 		A1C0F1A2B3C4D5E6F7081971 /* SummaryFormatTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SummaryFormatTests.swift; sourceTree = "<group>"; };
+		A1C0F1A2B3C4D5E6F70819B1 /* MinutesOnlyTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MinutesOnlyTests.swift; sourceTree = "<group>"; };
 		A1C0F1A2B3C4D5E6F7081991 /* ProcessingProgressTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProcessingProgressTests.swift; sourceTree = "<group>"; };
 		A1C0F1A2B3C4D5E6F7081961 /* SummaryFormat.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SummaryFormat.swift; sourceTree = "<group>"; };
 		A1C0F1A2B3C4D5E6F7081981 /* ProcessingProgress.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProcessingProgress.swift; sourceTree = "<group>"; };
@@ -258,6 +260,7 @@
 			children = (
 				19FCF6E8B05B0EA2C4BB4302 /* RecordingStatusTests.swift */,
 				A1C0F1A2B3C4D5E6F7081971 /* SummaryFormatTests.swift */,
+				A1C0F1A2B3C4D5E6F70819B1 /* MinutesOnlyTests.swift */,
 				A1C0F1A2B3C4D5E6F7081991 /* ProcessingProgressTests.swift */,
 				A1C0F1A2B3C4D5E6F7081911 /* ScreenLogicTests.swift */,
 				186C05D3AC337E8F60058799 /* UsageTrackerTests.swift */,
@@ -739,6 +742,7 @@
 			files = (
 				752B9701786EB4EDA4AF2546 /* RecordingStatusTests.swift in Sources */,
 				A1C0F1A2B3C4D5E6F7081972 /* SummaryFormatTests.swift in Sources */,
+				A1C0F1A2B3C4D5E6F70819B2 /* MinutesOnlyTests.swift in Sources */,
 				A1C0F1A2B3C4D5E6F7081992 /* ProcessingProgressTests.swift in Sources */,
 				A1C0F1A2B3C4D5E6F7081912 /* ScreenLogicTests.swift in Sources */,
 				FE63E4D2C29ED5E722465126 /* UsageTrackerTests.swift in Sources */,

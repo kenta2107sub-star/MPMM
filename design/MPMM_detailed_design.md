@@ -167,6 +167,7 @@ background URLSessionを使い、アプリがバックグラウンド・終了�
 - **アップロード用一時ファイルは `NSTemporaryDirectory`（tmp）に置かない。** Appleの公式ドキュメント（File System Basics）およびDeveloper Forumsで明記されている通り、tmpディレクトリの内容はアプリがバックグラウンド・終了状態の間に消去される保証がある。background URLSessionは転送タイミングをOSが独自に決めるため、tmpに置いたファイルが実際の転送前に消え、アップロードが失敗する（実機テストで確認済み：完全終了していなくても軽いバックグラウンド化だけで断続的に失敗する事象の原因）。代わりに `Application Support/PendingUploads/` 配下の永続ディレクトリに書き出す
 - **74MBを超える音声は、軽くしたコピーを送る（2026-12-23追加）**：Gemini APIの上限100MBはリクエスト全体にかかる。以前は変換前のサイズを100MBと比べていたため、約74〜100MBの録音がbase64への変換後に上限を超えていた。`AVAudioFile` と `AVAudioConverter` で少しずつ読み書きし、AAC・モノラル・16kHz・32kbpsのコピーを `PendingUploads` に作る。`AVAudioFile` は中身で形式を判定するため、拡張子が `.m4a` のWAV等（FR-21）も変換できる。コピーは送信用ファイルを作り終えたら削除し、途中でプロセスが終了した場合は起動時の掃除が回収する
 - 音声の読み込みとbase64への変換は、メインスレッドの外で行う。長い録音では時間がかかるため。準備の間も `beginBackgroundTask` で守り、失敗したら必ず理由を残して「文字起こし中」のままにしない
+- **議事録だけ（FR-23）も、同じ送信を使う**：指示文と保存先だけを変える。どちらの結果かは、送信の対応表ではなく録音ごとの印（`MinutesOnlyStore`）で見分ける。印は送信の前に保存するので、アプリの終了後に届いた結果にも使える。同じ録音の送信が2つ重ならないよう、画面で止める
 - 送る形式（`mime_type`）は、名前ではなく先頭のバイトで決める。共有で取り込んだ音声（FR-21）は、中身がWAV等でも拡張子が `.m4a` になるため
 - リクエストのJSONは `.withoutEscapingSlashes` を付けて書き出す。付けないとbase64の「/」が「\/」になり、約1.6%大きくなる
 - アップロード用ファイルは転送完了（成功・失敗いずれも）後に `urlSession(_:task:didCompleteWithError:)` 内で削除する。taskIdentifierごとに `pendingFileURLs: [Int: URL]` で保持し、cleanup漏れを防ぐ
@@ -246,6 +247,7 @@ background URLSessionを使い、アプリがバックグラウンド・終了�
 - APIキーがないときは、エラーではなくアラート（`showAPIKeyAlert`）を出す
 - オンデバイスの文字起こしの後は、全文を表示してから自動要約を続ける（FR-04 手順8）。クラウドの後は `CloudTranscriptionService` が続ける
 - クラウドへの切り替え（`switchToCloud`）は、APIキーを確かめてからオンデバイスを止める。逆にすると、どちらの処理もない「文字起こし中」の録音が残る。止められなければ（もう終わっていれば）送信しない
+- 議事録だけ（FR-23）は、送信の準備だけを待つ。失敗の理由は `lastErrorDetail` に入るので、`summaryError` は使わない
 - 要約がすでにあるときは、作り直しに失敗しても `summaryError` を空に戻し、今の要約を見せ続ける。理由は `lastErrorDetail` から出す
 - 文字起こしを始めるときは、前の `summaryError` も消す。残すと、やり直しの後も要約タブに失敗の表示が出続ける
 

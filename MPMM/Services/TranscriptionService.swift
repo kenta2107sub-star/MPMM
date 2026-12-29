@@ -145,6 +145,7 @@ class TranscriptionService: ObservableObject {
         }
         defer { UIApplication.shared.endBackgroundTask(bgTask) }
 
+        let minutesOnly = MinutesOnlyStore(defaults: defaults)
         let input: (objectID: NSManagedObjectID, filePath: String, duration: Double)? = try await context.perform {
             let req = NSFetchRequest<Recording>(entityName: "Recording")
             req.predicate = NSPredicate(format: "id == %@", recordingId as CVarArg)
@@ -156,6 +157,7 @@ class TranscriptionService: ObservableObject {
                 try? context.save()
                 throw TranscriptionServiceError.fileNotFound(filePath)
             }
+            minutesOnly.set(false, for: recordingId)
             recording.status = RecordingStatus.transcribing.rawValue
             recording.lastErrorDetail = nil
             try context.save()

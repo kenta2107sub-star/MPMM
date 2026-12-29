@@ -54,6 +54,27 @@ extension Recording: Identifiable {
         lastErrorDetail = detail
     }
 
+    // FR-05・FR-23：作り直しの失敗では、今の要約をそのまま読めるよう「要約済み」に戻す。
+    func failSummary(_ detail: String, in context: NSManagedObjectContext) {
+        let text = id.flatMap { Summary.fetch(for: $0, context: context)?.text }
+        status = (text?.isEmpty == false ? RecordingStatus.summarized : .error).rawValue
+        lastErrorDetail = detail
+    }
+
+    func finishSummary(_ text: String, in context: NSManagedObjectContext) {
+        guard let id else { return }
+        let summary = Summary.fetch(for: id, context: context) ?? {
+            let new = Summary(context: context)
+            new.id = UUID()
+            new.recordingId = id
+            return new
+        }()
+        summary.text = text
+        summary.createdAt = Date()
+        status = RecordingStatus.summarized.rawValue
+        lastErrorDetail = nil
+    }
+
     // FR-12：派生データは論理外部キーで結び付いているため、同じIDの全件を削除する。
     func deleteWithAssociatedData(
         in context: NSManagedObjectContext,
@@ -285,18 +306,32 @@ struct PendingRecordingDeletions {
 //
 // Geminiの返事が途中で切れた録音のID。Core Dataの形は変えず、SummaryFormatStoreと同じくUserDefaultsに置く。
 
-struct PartialTranscriptStore {
-    private static let key = "partialTranscripts"
+struct PartialTranscriptStore: RecordingMarkStore {
+    static let key = "partialTranscripts"
     var defaults = UserDefaults.standard
+}
 
+/// 最後に「議事録だけ」で処理した録音（FR-23）。
+/// 送信の結果はアプリの再起動後にも届くため、要約として保存するか、失敗をどこに出すかをこの印で決める。
+struct MinutesOnlyStore: RecordingMarkStore {
+    static let key = "minutesOnlyRecordings"
+    var defaults = UserDefaults.standard
+}
+
+protocol RecordingMarkStore {
+    static var key: String { get }
+    var defaults: UserDefaults { get }
+}
+
+extension RecordingMarkStore {
     private var ids: Set<String> { Set(defaults.stringArray(forKey: Self.key) ?? []) }
 
     func contains(_ recordingId: UUID?) -> Bool {
         recordingId.map { ids.contains($0.uuidString) } ?? false
     }
 
-    func set(_ isPartial: Bool, for recordingId: UUID) {
-        guard contains(recordingId) != isPartial else { return }
+    func set(_ isMarked: Bool, for recordingId: UUID) {
+        guard contains(recordingId) != isMarked else { return }
         defaults.set(Array(ids.symmetricDifference([recordingId.uuidString])), forKey: Self.key)
     }
 

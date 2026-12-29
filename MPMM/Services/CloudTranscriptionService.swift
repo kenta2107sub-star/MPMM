@@ -39,6 +39,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     private let defaults: UserDefaults
     private let testContext: NSManagedObjectContext?
     private let progress: ProcessingProgressTracker
+    private var minutesOnlyMarks: MinutesOnlyStore { MinutesOnlyStore(defaults: defaults) }
 
     private lazy var session: URLSession = {
         let config = testConfiguration
@@ -171,7 +172,8 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         KeychainService.load(key: "GeminiAPIKey")?.isEmpty == false
     }
 
-    func transcribe(recordingId: UUID, context: NSManagedObjectContext) async throws {
+    /// minutesOnlyなら、文字起こしを残さず、音声から議事録だけを作る（FR-23）。
+    func transcribe(recordingId: UUID, context: NSManagedObjectContext, minutesOnly: Bool = false) async throws {
         guard let apiKey = KeychainService.load(key: "GeminiAPIKey"), !apiKey.isEmpty else {
             throw CloudTranscriptionError.apiKeyMissing
         }
@@ -186,7 +188,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         // background URLSessionはHTTP bodyを直接持てないため、一時ファイルに書き出してuploadTask(with:fromFile:)を使う
         // tmpディレクトリではなく永続領域（PendingUploads）に置く（バックグラウンド中の消去を避けるため）
         guard let fileURL = try await prepareUpload(
-            recordingId: recordingId, context: context, directory: Self.pendingUploadsDirectory()
+            recordingId: recordingId, context: context, directory: Self.pendingUploadsDirectory(), minutesOnly: minutesOnly
         ) else { return }
         startUpload(of: fileURL, recordingId: recordingId, apiKey: apiKey)
     }
@@ -208,24 +210,26 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     // 送信用ファイルを作る。録音が存在しない場合と、準備中に削除された場合はnilを返す（FR-12）。
     // 途中で失敗した場合は必ずstatusを"error"にし、「文字起こし中」のまま残さない。
     func prepareUpload(
-        recordingId: UUID, context: NSManagedObjectContext, directory: URL,
+        recordingId: UUID, context: NSManagedObjectContext, directory: URL, minutesOnly: Bool = false,
         maxAudioBytes: Int = CloudTranscriptionService.maxInlineAudioBytes
     ) async throws -> URL? {
         guard let recording = await Self.fetchRecording(recordingId, context: context) else { return nil }
         let audioPath = recording.audioFilePath ?? ""
         let fileURL = directory.appendingPathComponent(UUID().uuidString)
-        updateStatus(.transcribing, recordingId: recordingId, context: context)
-        progress.startCloud(recordingId, durationSeconds: recording.duration)
+        let format = minutesOnly ? SummaryFormatStore(defaults: defaults).format(for: recordingId) : nil
+        minutesOnlyMarks.set(minutesOnly, for: recordingId)
+        updateStatus(minutesOnly ? .summarizing : .transcribing, recordingId: recordingId, context: context)
+        progress.startCloud(recordingId, durationSeconds: recording.duration, minutesOnly: minutesOnly)
 
         do {
             // 長い録音では音声とbase64の変換に時間がかかるため、メインスレッドの外で行う。
             try await Task.detached(priority: .userInitiated) {
-                try Self.writeRequestBody(audioPath: audioPath, to: fileURL, maxAudioBytes: maxAudioBytes)
+                try Self.writeRequestBody(audioPath: audioPath, to: fileURL, minutesFormat: format, maxAudioBytes: maxAudioBytes)
             }.value
         } catch {
             let failure = error as? CloudTranscriptionError ?? .requestPreparationFailed
             progress.finishCloud(recordingId, succeeded: false)
-            updateStatus(.error, detail: failure.detail, recordingId: recordingId, context: context)
+            handleFailure(recordingId: recordingId, detail: failure.detail, context: context)
             throw failure
         }
 
@@ -237,7 +241,9 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         return fileURL
     }
 
-    nonisolated private static func writeRequestBody(audioPath: String, to fileURL: URL, maxAudioBytes: Int) throws {
+    nonisolated private static func writeRequestBody(
+        audioPath: String, to fileURL: URL, minutesFormat: SummaryFormat?, maxAudioBytes: Int
+    ) throws {
         // 途中でプロセスが終了しても起動時の掃除で回収されるよう、送信用ファイルと同じ場所にUUIDの名前で置く。
         let compactURL = fileURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: compactURL) }
@@ -253,19 +259,21 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         guard let audioData = FileManager.default.contents(atPath: uploadPath) else {
             throw CloudTranscriptionError.fileNotFound(uploadPath)
         }
-        let body: [String: Any] = [
+        let prompt = minutesFormat?.audioPrompt
+            ?? "この音声を一字一句正確に日本語で文字起こししてください。話者の発言以外の説明・注釈は含めないでください。"
+        var body: [String: Any] = [
             "contents": [[
                 "parts": [
-                    ["text": "この音声を一字一句正確に日本語で文字起こししてください。話者の発言以外の説明・注釈は含めないでください。"],
+                    ["text": prompt],
                     ["inline_data": ["mime_type": mimeType(of: audioData), "data": audioData.base64EncodedString()]]
                 ]
-            ]],
-            // 文字起こしは推論不要なタスクのため、thinkingを最小にして出力トークンを抑える。
-            // Gemini 3系は thinkingBudget ではなく thinkingLevel で指定する。
-            "generationConfig": [
-                "thinkingConfig": ["thinkingLevel": "MINIMAL"]
-            ]
+            ]]
         ]
+        // 文字起こしは推論不要なタスクのため、thinkingを最小にして出力トークンを抑える。
+        // Gemini 3系は thinkingBudget ではなく thinkingLevel で指定する。議事録は、要約（FR-05）と同じく指定しない。
+        if minutesFormat == nil {
+            body["generationConfig"] = ["thinkingConfig": ["thinkingLevel": "MINIMAL"]]
+        }
         // 「/」を「\/」に置き換えると、base64が約1.6%大きくなり上限の計算と合わなくなる。
         try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
             .write(to: fileURL, options: .atomic)
@@ -328,17 +336,18 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         }
     }
 
-    // detailを指定した場合はRecording.lastErrorDetailに保存する（コードレビュー🟡1対応）。
-    // 指定しない場合（既定値nil）はエラー以外の状態への遷移とみなし、前回のエラー詳細をクリアする
-    private func updateStatus(_ status: RecordingStatus, detail: String? = nil, recordingId: UUID, context: NSManagedObjectContext) {
+    // エラー以外の状態への遷移では、前回のエラー詳細を消す。
+    private func updateStatus(_ status: RecordingStatus, recordingId: UUID, context: NSManagedObjectContext) {
+        update(recordingId, context: context) {
+            $0.status = status.rawValue
+            $0.lastErrorDetail = nil
+        }
+    }
+
+    private func update(_ recordingId: UUID, context: NSManagedObjectContext, _ change: (Recording) -> Void) {
         context.performAndWait {
             guard let recording = self.fetchRecordingSync(recordingId, context: context) else { return }
-            if status == .error, let detail {
-                recording.failTranscription(detail, in: context)
-            } else {
-                recording.status = status.rawValue
-                recording.lastErrorDetail = detail
-            }
+            change(recording)
             do {
                 try context.save()
             } catch {
@@ -409,9 +418,18 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         }
     }
 
-    private func handleFailure(recordingId: UUID, detail: String) {
+    // 議事録だけの結果（FR-23）。文字起こしとしては保存しない。
+    private func handleMinutes(recordingId: UUID, text: String) {
         let context = testContext ?? PersistenceController.shared.viewContext
-        updateStatus(.error, detail: detail, recordingId: recordingId, context: context)
+        update(recordingId, context: context) { $0.finishSummary(text, in: context) }
+    }
+
+    private func handleFailure(recordingId: UUID, detail: String, context: NSManagedObjectContext? = nil) {
+        let context = context ?? testContext ?? PersistenceController.shared.viewContext
+        let isMinutes = minutesOnlyMarks.contains(recordingId)
+        update(recordingId, context: context) {
+            if isMinutes { $0.failSummary(detail, in: context) } else { $0.failTranscription(detail, in: context) }
+        }
     }
 }
 
@@ -471,6 +489,8 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
         MainActor.assumeIsolated {
             let taskId = task.taskIdentifier
             guard let recordingId = pendingTasks[taskId] else { return }
+            let isMinutes = minutesOnlyMarks.contains(recordingId)
+            let work = isMinutes ? "要約" : "クラウド文字起こし"
             var isComplete = false
             defer {
                 progress.finishCloud(recordingId, succeeded: isComplete)
@@ -486,12 +506,12 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
             let statusCode = (task.response as? HTTPURLResponse)?.statusCode ?? 0
             if error != nil {
                 print("[Gemini Audio Error]: statusCode=\(statusCode)")
-                handleFailure(recordingId: recordingId, detail: "クラウド文字起こしに失敗しました。もう一度試してください。")
+                handleFailure(recordingId: recordingId, detail: "\(work)に失敗しました。もう一度試してください。")
                 return
             }
             guard statusCode == 200, let data = receivedData[taskId] else {
                 print("[Gemini Audio Error]: statusCode=\(statusCode)")
-                handleFailure(recordingId: recordingId, detail: "クラウド文字起こしに失敗しました（エラーコード: \(statusCode)）。もう一度試してください。")
+                handleFailure(recordingId: recordingId, detail: "\(work)に失敗しました（エラーコード: \(statusCode)）。もう一度試してください。")
                 return
             }
             do {
@@ -504,14 +524,21 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
                     )
                 }
                 guard let text = decoded.firstText else {
-                    handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
+                    handleFailure(recordingId: recordingId, detail: "\(work)の結果を取得できませんでした。もう一度試してください。")
                     return
                 }
                 isComplete = !decoded.wasCutOff
-                handleSuccess(recordingId: recordingId, text: text, wasCutOff: decoded.wasCutOff)
+                if !isMinutes {
+                    handleSuccess(recordingId: recordingId, text: text, wasCutOff: decoded.wasCutOff)
+                } else if isComplete {
+                    handleMinutes(recordingId: recordingId, text: text)
+                } else {
+                    // 途中までの議事録は、完成品に見えるため保存しない（FR-05 エラー⑥と同じ）。
+                    handleFailure(recordingId: recordingId, detail: SummaryDetailError.truncated.message)
+                }
             } catch {
                 print("[Gemini Audio Parse Error]: statusCode=\(statusCode)")
-                handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
+                handleFailure(recordingId: recordingId, detail: "\(work)の結果を取得できませんでした。もう一度試してください。")
             }
         }
     }
