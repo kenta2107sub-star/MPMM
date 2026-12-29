@@ -47,6 +47,9 @@ struct MPMMApp: App {
                     await RecordingRecoveryService.recoverStuckStatuses(
                         context: persistenceController.viewContext, uploadingRecordingIds: uploadingIds
                     )
+                    // FR-22：前回の起動から続いている送信の進み具合だけを残し、送った量を読み直す
+                    ProcessingProgressTracker.shared.dropCloudRuns(except: uploadingIds)
+                    await CloudTranscriptionService.shared.refreshUploadProgress()
                     AutoSummarizeService.didFinishLaunchRecovery = true
                     // FR-12：録音を消した直後に終了していた場合に備え、録音のない送信を取り消す
                     await CloudTranscriptionService.shared.cancelOrphanedUploads(context: persistenceController.viewContext)
@@ -70,6 +73,8 @@ struct MPMMApp: App {
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    // FR-22：裏にいる間に進んだ送信の量を読み直す
+                    Task { await CloudTranscriptionService.shared.refreshUploadProgress() }
                     // FR-18：ロック中や他のアプリの使用中に終わった文字起こしを、戻ったときに要約する
                     Task {
                         await AutoSummarizeService.summarizePendingTranscriptions(context: persistenceController.viewContext)

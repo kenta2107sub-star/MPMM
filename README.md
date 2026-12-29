@@ -56,6 +56,7 @@
 - **方式の選択**：オンデバイスとクラウドを録音ごとに選べます。推定処理時間と概算費用を見てから決められます
 - **オンデバイス方式**：WhisperKit（`large-v3_turbo`）で端末内処理。文字起こしの費用は0円で、音声は外に出ません。自動要約がオンのときは、文字起こしの文章だけが Gemini API に送られます
 - **クラウド方式**：Gemini API に音声を送って処理します。アプリを閉じても転送は続きます
+- **進み具合の表示**：文字起こしと要約が何%まで進んだかと、残り時間の目安を表示します。クラウドの返事を待つ間は「約」を付けた目安です
 - **テキストの編集**：録音を聞き直しながら、認識結果を手で直せます
 
 **要約**
@@ -267,6 +268,7 @@ MPMM/                                  # メインアプリターゲットのソ
 │   │   ├── TranscriptionService.swift      # オンデバイス文字起こし（WhisperKit）
 │   │   ├── CloudTranscriptionService.swift # クラウド文字起こし（background URLSession）
 │   │   ├── TranscriptionEstimator.swift    # 処理時間・費用の推定
+│   │   ├── ProcessingProgressTracker.swift # 処理の進み具合
 │   │   ├── SummarizationService.swift      # 要約（Gemini API）
 │   │   ├── AutoSummarizeService.swift      # 起動時の要約リカバリ
 │   │   ├── RecordingFinalizer.swift        # 録音中の形式をm4aへ直す

@@ -228,7 +228,7 @@ struct RecordingRowView: View {
                     .font(.footnote)
                     .foregroundStyle(MPMMTheme.textSecondary)
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                StatusBadge(status: recording.statusEnum)
+                RecordingStatusBadge(recordingId: recording.id, status: recording.statusEnum)
             }
         }
         .padding(.vertical, 5)
@@ -246,8 +246,26 @@ struct RecordingRowView: View {
 
 // MARK: - Status Badge
 
+/// 処理中の録音だけ、進み具合（FR-22）を1秒ごとに読み直す。
+private struct RecordingStatusBadge: View {
+    let recordingId: UUID?
+    let status: RecordingStatus
+    @ObservedObject private var progress = ProcessingProgressTracker.shared
+
+    var body: some View {
+        if let recordingId, status == .transcribing || status == .summarizing {
+            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                StatusBadge(status: status, percentText: progress.reading(for: recordingId, status: status, at: timeline.date)?.percentText)
+            }
+        } else {
+            StatusBadge(status: status)
+        }
+    }
+}
+
 struct StatusBadge: View {
     let status: RecordingStatus
+    var percentText: String? = nil
 
     @State private var pulse = false
 
@@ -267,8 +285,11 @@ struct StatusBadge: View {
                     value: pulse
                 )
                 .onChange(of: isActive, initial: true) { _, active in pulse = active }
-            Text(status.label)
+            Text([status.label, percentText].compactMap { $0 }.joined(separator: " "))
                 .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(MPMMTheme.textSecondary)
         }
     }

@@ -84,6 +84,7 @@ class SummarizationService {
         recordingId: UUID,
         context: NSManagedObjectContext,
         formats: SummaryFormatStore = .init(),
+        progress: ProcessingProgressTracker? = nil,
         send: @MainActor (String) async throws -> String
     ) async throws {
 
@@ -112,12 +113,21 @@ class SummarizationService {
 
         await updateStatus(.summarizing, recordingId: recordingId, context: context)
 
+        // FR-22：進み具合を画面に出す。
+        let progress = progress ?? .shared
+        progress.startSummary(recordingId, characters: transcriptionText.count, calls: callCount(for: transcriptionText))
+        defer { progress.finishSummary(recordingId) }
+
         do {
             guard let summaryText = try await makeSummary(
                 of: transcriptionText,
                 format: formats.format(for: recordingId),
                 recordingExists: { await context.perform { !Recording.wasDeleted(recordingId, in: context) } },
-                send: send
+                send: {
+                    let reply = try await send($0)
+                    progress.finishSummaryCall(recordingId)
+                    return reply
+                }
             ) else { return }
 
             await context.perform {
@@ -143,6 +153,11 @@ class SummarizationService {
             await recordFailure("ネットワーク接続を確認し、もう一度試してください。", recordingId: recordingId, context: context)
             throw SummarizationError.networkError(error)
         }
+    }
+
+    /// 要約のために送る回数。分けるときは、最後にまとめる1回が加わる。
+    func callCount(for text: String) -> Int {
+        text.count > chunkSize ? (text.count + chunkSize - 1) / chunkSize + 1 : 1
     }
 
     // 分けて送る途中で録音が削除されたら、残りを送らずnilを返す（FR-12）。

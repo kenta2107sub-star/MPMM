@@ -38,6 +38,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
     private let testConfiguration: URLSessionConfiguration?
     private let defaults: UserDefaults
     private let testContext: NSManagedObjectContext?
+    private let progress: ProcessingProgressTracker
 
     private lazy var session: URLSession = {
         let config = testConfiguration
@@ -66,10 +67,11 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
 
     // アプリではsharedだけを使う。引数は、テストが本物の通信・設定・保存先に触れないためのもの。
     init(testConfiguration: URLSessionConfiguration? = nil, defaults: UserDefaults = .standard,
-         testContext: NSManagedObjectContext? = nil) {
+         testContext: NSManagedObjectContext? = nil, progress: ProcessingProgressTracker? = nil) {
         self.testConfiguration = testConfiguration
         self.defaults = defaults
         self.testContext = testContext
+        self.progress = progress ?? .shared
         super.init()
     }
 
@@ -94,6 +96,15 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         reattachSession()
         let tasks = await session.allTasks
         return Set(tasks.compactMap { pendingTasks[$0.taskIdentifier] })
+    }
+
+    /// FR-22：裏にいる間と起動前に進んだ送信の量を読み直す。その間の通知は届かないことがあるため。
+    func refreshUploadProgress() async {
+        reattachSession()
+        for task in await session.allTasks {
+            guard let recordingId = pendingTasks[task.taskIdentifier] else { continue }
+            progress.observeCloud(recordingId, sentBytes: task.countOfBytesSent, expectedBytes: task.countOfBytesExpectedToSend)
+        }
     }
 
     private func persistPendingTasks() {
@@ -204,6 +215,7 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
         let audioPath = recording.audioFilePath ?? ""
         let fileURL = directory.appendingPathComponent(UUID().uuidString)
         updateStatus(.transcribing, recordingId: recordingId, context: context)
+        progress.startCloud(recordingId, durationSeconds: recording.duration)
 
         do {
             // 長い録音では音声とbase64の変換に時間がかかるため、メインスレッドの外で行う。
@@ -212,12 +224,14 @@ final class CloudTranscriptionService: NSObject, ObservableObject {
             }.value
         } catch {
             let failure = error as? CloudTranscriptionError ?? .requestPreparationFailed
+            progress.finishCloud(recordingId, succeeded: false)
             updateStatus(.error, detail: failure.detail, recordingId: recordingId, context: context)
             throw failure
         }
 
         guard await Self.fetchRecording(recordingId, context: context) != nil else {
             try? FileManager.default.removeItem(at: fileURL)
+            progress.finishCloud(recordingId, succeeded: false)
             return nil
         }
         return fileURL
@@ -443,11 +457,23 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
         }
     }
 
+    nonisolated func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64
+    ) {
+        MainActor.assumeIsolated {
+            guard let recordingId = pendingTasks[task.taskIdentifier] else { return }
+            progress.observeCloud(recordingId, sentBytes: totalBytesSent, expectedBytes: totalBytesExpectedToSend)
+        }
+    }
+
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         MainActor.assumeIsolated {
             let taskId = task.taskIdentifier
             guard let recordingId = pendingTasks[taskId] else { return }
+            var isComplete = false
             defer {
+                progress.finishCloud(recordingId, succeeded: isComplete)
                 pendingTasks[taskId] = nil
                 receivedData[taskId] = nil
                 if let fileURL = pendingFileURLs[taskId] {
@@ -481,6 +507,7 @@ extension CloudTranscriptionService: URLSessionDataDelegate {
                     handleFailure(recordingId: recordingId, detail: "クラウド文字起こしの結果を取得できませんでした。もう一度試してください。")
                     return
                 }
+                isComplete = !decoded.wasCutOff
                 handleSuccess(recordingId: recordingId, text: text, wasCutOff: decoded.wasCutOff)
             } catch {
                 print("[Gemini Audio Parse Error]: statusCode=\(statusCode)")

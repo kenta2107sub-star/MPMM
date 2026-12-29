@@ -121,6 +121,17 @@ class TranscriptionService: ObservableObject {
         // NF-08：処理時間を計測し、FR-16の推定時間表示に使う実測係数として記録する
         let startTime = Date()
 
+        // FR-22：進み具合を画面に出す。
+        let tracker = ProcessingProgressTracker.shared
+        tracker.startOnDevice(
+            recordingId, expectedSeconds: TranscriptionEstimator.estimateOnDeviceSeconds(forDurationSeconds: input.duration)
+        )
+        let watching = tracker.watchOnDevice(recordingId, whisperKit.progress)
+        defer {
+            watching.cancel()
+            tracker.finishOnDevice(recordingId)
+        }
+
         let decodeOptions = DecodingOptions(language: "ja")
         let results = await whisperKit.transcribe(audioPaths: [input.filePath], decodeOptions: decodeOptions)
         let text = results.compactMap { $0 }.flatMap { $0 }.map { $0.text }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)

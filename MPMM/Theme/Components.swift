@@ -105,6 +105,31 @@ struct ProcessSteps: View {
     }
 }
 
+// MARK: - 進み具合（FR-22）
+
+struct ProgressMeter: View {
+    let reading: ProgressReading
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(reading.percentText)
+                .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(MPMMTheme.textPrimary)
+            ProgressView(value: Double(reading.percent), total: 100)
+                .tint(MPMMTheme.accent)
+                .frame(maxWidth: 280)
+                .accessibilityHidden(true)
+            Text(reading.remainingText)
+                .font(.subheadline)
+                .monospacedDigit()
+                .foregroundStyle(MPMMTheme.textPrimary)
+                .multilineTextAlignment(.center)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - 要約の形式の選択（FR-05）
 
 struct SummaryFormatPicker: View {

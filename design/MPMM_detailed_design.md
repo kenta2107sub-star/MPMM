@@ -258,6 +258,19 @@ background URLSessionを使い、アプリがバックグラウンド・終了�
 
 オンデバイス処理時間の実測記録と、FR-16シートに表示する推定時間・推定費用の算出を担う。オンデバイスの時間は、直近の実測の平均から出す。記録がなければ `nil` を返し、シートに「未計測」と出す。クラウドの費用は、録音の長さと公開単価から出す（FR-16の算出式）。
 
+### 3-3-1. ProcessingProgress.swift・ProcessingProgressTracker.swift（FR-22）
+
+コード：`MPMM/Models/ProcessingProgress.swift`・`MPMM/Services/ProcessingProgressTracker.swift`
+
+計算はModels側に、処理中の録音ごとの記録はTrackerに置く。処理の側は値を渡すだけで、進み具合の都合で文字起こしや要約の成否は変わらない。
+
+- **オンデバイスは、WhisperKit（0.9.4）の `progress` を1秒ごとに読む**：前の文字起こしが途中で失敗すると、次の回の値が前の続きに足されて1を超える。始まりの値を引いて使う
+- **2件同時のときは値を使わない**：2件が同じ `progress` に足されて見分けられないため、時間の目安に切り替える
+- **裏に回った時刻と戻った時刻の両方で、速さの計算をやり直す**：止まっていた時間を数えると、残り時間が大きく伸びるため
+- **クラウドの送信量は `didSendBodyData` で受け、起動時と前面に戻ったときに `refreshUploadProgress()` で読み直す**：裏にいる間の通知は届かないことがあるため。読み直す前に `reattachSession()` を呼ぶ。先にセッションだけを作ると、対応表がないまま結果が届き、捨てられるため
+- **クラウドの分だけを保存する**：オンデバイスと要約は、アプリが終了すると処理も止まるため
+- **画面は `TimelineView` で1秒ごとに読む**：返事を待つ間は、値の変化ではなく時間で進むため。一覧では、処理中の行だけで動かす
+
 ### 3-4. TranscriptionMethodSheet 用の状態（FR-16）
 
 コード：`MPMM/Views/TranscriptionMethodSheetView.swift`
@@ -299,7 +312,7 @@ background URLSessionを使い、アプリがバックグラウンド・終了�
 1. `RecordingViewModel.endOrphanedLiveActivities()`（FR-19）で、前回の録音中に終了して残ったLive Activityを片付ける。続けて `CloudTranscriptionService.shared.activeRecordingIds()`（FR-17）
    中で `reattachSession()` を呼んでbackgroundセッションを再接続し、`pendingTasks` をUserDefaultsから復元する。OSが送信を続けている録音のIDを返す
 2. `RecordingRecoveryService.recoverStuckStatuses(context:uploadingRecordingIds:)`（FR-15）
-   中断されたまま残っている `transcribing`/`summarizing` ステータスを復旧する。手順1で得た、送信が続いている録音は中断とみなさない（未処理に戻すと、再実行で二重に課金される）。続けて `CloudTranscriptionService.shared.cancelOrphanedUploads(context:)`（FR-12）で、録音が削除された送信を取り消す
+   中断されたまま残っている `transcribing`/`summarizing` ステータスを復旧する。手順1で得た、送信が続いている録音は中断とみなさない（未処理に戻すと、再実行で二重に課金される）。続けて、送信が残っていない録音の進み具合を消して送った量を読み直し（FR-22）、`CloudTranscriptionService.shared.cancelOrphanedUploads(context:)`（FR-12）で、録音が削除された送信を取り消す
 3. `CloudTranscriptionService.cleanupOrphanedPendingUploads()`（コードレビュー🟡4対応）。続けて `SummaryFormatStore().removeDeletedRecordings(context:)` で、削除された録音の要約の形式の記憶を消す（FR-05）。`PartialTranscriptStore` も同じように消す（FR-17）
    `PendingUploads` 内で1時間以上残っている孤立した一時ファイルを削除する
 4. `PendingImportService.importPendingFiles(context:)`（FR-21）

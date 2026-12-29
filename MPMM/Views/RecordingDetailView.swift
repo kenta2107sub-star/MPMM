@@ -10,6 +10,7 @@ struct RecordingDetailView: View {
     @Environment(\.managedObjectContext) private var viewContext
 
     @StateObject private var viewModel = RecordingDetailViewModel()
+    @ObservedObject private var progress = ProcessingProgressTracker.shared
 
     // Core Data の文字起こし・要約（recordingId で絞り込み）
     @FetchRequest private var transcriptions: FetchedResults<Transcription>
@@ -435,14 +436,19 @@ struct RecordingDetailView: View {
     private func workingPanel(_ status: RecordingStatus) -> some View {
         VStack(spacing: 24) {
             ProcessSteps(status: status, includesSummary: status == .summarizing || AutoSummarizeService.isEnabled)
-            VStack(spacing: 8) {
-                Text(status == .summarizing ? "要約しています" : "文字起こししています")
-                    .font(.headline).foregroundStyle(MPMMTheme.textPrimary)
-                Text(status == .summarizing
-                     ? "終わると、ここに表示されます。"
-                     : "オンデバイスなら\(onDeviceEstimate)、クラウドなら1〜2分が目安です。オンデバイスの場合は、終わるまでアプリを開いたままにしてください。")
-                    .font(.subheadline).foregroundStyle(MPMMTheme.textSecondary)
-                    .multilineTextAlignment(.center).lineSpacing(4)
+            // FR-22：待つ間の目安は時間で進むため、1秒ごとに読み直す。
+            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                let reading = recording.id.flatMap { progress.reading(for: $0, status: status, at: timeline.date) }
+                VStack(spacing: 16) {
+                    Text(status == .summarizing ? "要約しています" : "文字起こししています")
+                        .font(.headline).foregroundStyle(MPMMTheme.textPrimary)
+                    if let reading { ProgressMeter(reading: reading) }
+                    Text(reading?.note ?? (status == .summarizing
+                         ? "終わると、ここに表示されます。"
+                         : "オンデバイスなら\(onDeviceEstimate)、クラウドなら1〜2分が目安です。オンデバイスの場合は、終わるまでアプリを開いたままにしてください。"))
+                        .font(.subheadline).foregroundStyle(MPMMTheme.textSecondary)
+                        .multilineTextAlignment(.center).lineSpacing(4)
+                }
             }
         }
         .frame(maxWidth: .infinity)
