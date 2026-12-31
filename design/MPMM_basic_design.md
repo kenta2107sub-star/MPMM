@@ -86,8 +86,8 @@ MPMM/
 
 - SwiftUI標準コンポーネントのみ使用する（外部UIライブラリ不要）
 - デザインの完成度よりも構造の正確さを優先する
-- カラー：アクセントカラーに `Color.indigo`（ネイビー/インディゴ系）を使用する
-- ステータスバッジ：`Text` に `.background` と `.cornerRadius(6)` で実装する
+- カラー：黒を基調にし、アクセントカラーにアンバー（`MPMMTheme.accent`）を使用する。色は `MPMM/Theme/Theme.swift` にまとめ、ライトモードへの切り替えはしない
+- ステータスバッジ：状態の色の小さな丸と、ラベルの文字を横に並べる。背景は付けない。録音中・文字起こし中・要約中は、丸を点滅させる
 - Markdown表示：`swift-markdown-ui` は本実装で使用。モックでは `Text(summaryText)` のみでよい
 
 ---
@@ -705,7 +705,7 @@ enum RecordingStatus: String {
     case error = "error"
 
     var label: String { ... }   // 表示ラベル（例：「要約済み」）
-    var color: Color { ... }    // バッジ色（例：.purple）
+    var color: Color { ... }    // バッジの丸の色（例：MPMMTheme.summarizedColor）
 }
 ```
 
